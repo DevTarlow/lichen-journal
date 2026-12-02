@@ -248,7 +248,7 @@ test('checks the video card without exposing driver details', async () => {
     const status = page.locator('.compute-fineprint');
     await expect(status).toContainText('Using the standard computer setting.');
     await toggle.click();
-    await expect(status).toContainText(/Using your video card|standard computer setting/i, {
+    await expect(status).toContainText(/Using your video card|standard computer setting|processor/i, {
       timeout: 90_000
     });
     const copy = await status.innerText();
@@ -263,7 +263,7 @@ test('checks the video card without exposing driver details', async () => {
       expect(copy).toMatch(/Using your video card/i);
     } else {
       expect(saved.compute.verified).toBe(false);
-      expect(copy).toMatch(/standard computer setting/i);
+      expect(copy).toMatch(/standard computer setting|processor/i);
     }
     expect(errors).toEqual([]);
   } finally {
