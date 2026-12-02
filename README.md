@@ -1,6 +1,6 @@
 # Lichen Journal
 
-> **Development status:** Lichen Journal is in active development. Features, storage details, and packaging may change before a stable release.
+> **Status (`v0.1.0-beta`):** Public beta is live on the [Releases page](https://github.com/DevTarlow/lichen-journal/releases/tag/v0.1.0-beta). Everything shipped in this beta is tested and working; improvements will continue ahead of a stable release.
 
 **Private daily writing. Everything stays on your device. No accounts, no cloud, no subscriptions.**
 
