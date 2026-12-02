@@ -20,3 +20,4 @@ models/*.gguf.sha256
 vendor/llama/*/
 
 .e2e-models-*
+demo-assets/
