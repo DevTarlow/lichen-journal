@@ -313,7 +313,7 @@ page; columns, tables, and handwriting may need corrections.
 ## The local companion
 
 - Runtime: [`node-llama-cpp`](https://github.com/withcatai/node-llama-cpp) 3.22
-  for text, plus a bundled llama.cpp b11901 `llama-mtmd-cli` for photo OCR.
+  for text, plus a bundled llama.cpp b12909 `llama-mtmd-cli` for photo OCR.
 - Model: MiniCPM-V 4.7 1B Instruct, root Q4_K_M GGUF (thinking disabled),
   downloaded on first run and loaded lazily on the first AI action.
 - Context: 4096 tokens; entry text is truncated to a safe prompt budget before

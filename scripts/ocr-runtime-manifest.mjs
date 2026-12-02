@@ -1,55 +1,58 @@
-// Pinned llama.cpp build used only for local multimodal OCR. The OCR model card
-// verifies b11901; keep the executable and its shared libraries together.
-export const OCR_RUNTIME_RELEASE = 'b11901';
+// Pinned llama.cpp build used for local multimodal reads. It carries both the
+// `llama-mtmd-cli` page reader and the `llama-server` decision server that
+// scores OCR text with MiniCPM-OCR Jev; keep each binary and its shared
+// libraries together. b12909 is the first pinned build that serves the
+// MiniCPM-OCR Jev decision model; page reading output is unchanged.
+export const OCR_RUNTIME_RELEASE = 'b12909';
 
 export const OCR_RUNTIME_MANIFEST = Object.freeze({
   'linux-x64': {
-    archive: 'llama-b11901-bin-ubuntu-x64.tar.gz',
-    bytes: 22496063,
-    sha256: '7c15e703cf4589e90371b51de0ed6ff1107df63b5f86e8d3c396019388be1fa8',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-ubuntu-x64.tar.gz',
+    archive: 'llama-b12909-bin-ubuntu-x64.tar.gz',
+    bytes: 23668950,
+    sha256: 'ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-ubuntu-x64.tar.gz',
     gpu: {
-      archive: 'llama-b11901-bin-ubuntu-vulkan-x64.tar.gz',
-      bytes: 35162311,
-      sha256: 'a11d56ec232dec8d4611ba5b93412ab50c363255ab2fb4b005bb1d3499956c24',
-      url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-ubuntu-vulkan-x64.tar.gz'
+      archive: 'llama-b12909-bin-ubuntu-vulkan-x64.tar.gz',
+      bytes: 35927116,
+      sha256: '2de298831260fe95db04232a70094b12fd0cda334f90a7929804aaf04a0b55dc',
+      url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-ubuntu-vulkan-x64.tar.gz'
     }
   },
   'linux-arm64': {
-    archive: 'llama-b11901-bin-ubuntu-arm64.tar.gz',
-    bytes: 18218048,
-    sha256: '9362155b389b89b127d219965fbb43fcd5e45ad8fc3d5d47fac2807620f42a5a',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-ubuntu-arm64.tar.gz'
+    archive: 'llama-b12909-bin-ubuntu-arm64.tar.gz',
+    bytes: 19205345,
+    sha256: 'd09eb09dc77a9538ba1fb8b7dd6823242467dde17e03f857389b31a2d37dc730',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-ubuntu-arm64.tar.gz'
   },
   'darwin-x64': {
-    archive: 'llama-b11901-bin-macos-x64.tar.gz',
-    bytes: 12038516,
-    sha256: '44e20ca54d93ae3987272ca2631a7f4b9d3745962654ddfd89ff9e9a21f606aa',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-macos-x64.tar.gz'
+    archive: 'llama-b12909-bin-macos-x64.tar.gz',
+    bytes: 12757749,
+    sha256: '48f0c866c64bad01cde02b52e869ea88affe447ee10d532859c78969dbaf22ec',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-macos-x64.tar.gz'
   },
   'darwin-arm64': {
-    archive: 'llama-b11901-bin-macos-arm64.tar.gz',
-    bytes: 16296203,
-    sha256: 'dde35fc01722157f31af2c3a6e859e971427deb8e65b9e038606fcc9c44ce79c',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-macos-arm64.tar.gz'
+    archive: 'llama-b12909-bin-macos-arm64.tar.gz',
+    bytes: 17027341,
+    sha256: '13b33f7ce475c97b9030c3873a8d1d0bbbfee70544ea2d177395fb962edddd73',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-macos-arm64.tar.gz'
   },
   'win32-x64': {
-    archive: 'llama-b11901-bin-win-cpu-x64.zip',
-    bytes: 24228082,
-    sha256: '039951745399d7c1228b1e882d6e41b24d393f1795e3a6e176162bfb8193500a',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-win-cpu-x64.zip',
+    archive: 'llama-b12909-bin-win-cpu-x64.zip',
+    bytes: 25484891,
+    sha256: '8b4156e15bedbca7cc9b3c60ec27e11624bc74f9fcc6970eb47071905f9b1116',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-win-cpu-x64.zip',
     gpu: {
-      archive: 'llama-b11901-bin-win-vulkan-x64.zip',
-      bytes: 37052720,
-      sha256: '6e3a253f45117d1aec2adb2de0699ded0f6dccb683a798802d9e0dabae291f2c',
-      url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-win-vulkan-x64.zip'
+      archive: 'llama-b12909-bin-win-vulkan-x64.zip',
+      bytes: 37989702,
+      sha256: '9908f93c14798a6e03213b4cb5358ff952720019ab5fc39e990258075618eb4a',
+      url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-win-vulkan-x64.zip'
     }
   },
   'win32-arm64': {
-    archive: 'llama-b11901-bin-win-cpu-arm64.zip',
-    bytes: 12846237,
-    sha256: '6bdb25ea6644c58a3f0075295d2d6c3e43cf247ce9b18402bdf0c0e3bf41a5db',
-    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b11901/llama-b11901-bin-win-cpu-arm64.zip'
+    archive: 'llama-b12909-bin-win-cpu-arm64.zip',
+    bytes: 13511016,
+    sha256: '82b1933f6d47523fb4b6314909903c5ef8573b986ef26e1ae2f5ba9f9872d548',
+    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-win-cpu-arm64.zip'
   }
 });
 

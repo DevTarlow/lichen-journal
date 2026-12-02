@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   OCR_RUNTIME_MANIFEST,
@@ -63,12 +63,23 @@ function checkRuntime({ label, spec, targetDir, allowMissing }) {
   console.log(`${label} runtime: ${binaryPath}`);
   checkArchive(spec);
   try {
-    const version = execFileSync(binaryPath, ['--version'], {
+    // llama.cpp prints --version on stderr, so read both streams.
+    const result = spawnSync(binaryPath, ['--version'], {
       cwd: targetDir,
       encoding: 'utf8',
       timeout: 20_000
     });
+    const version = `${result.stdout || ''}${result.stderr || ''}`;
     console.log(version.trim());
+    const match = /build (\d+)/i.exec(version);
+    const pinned = Number(String(OCR_RUNTIME_RELEASE).replace(/^b/, ''));
+    if (!match || Number(match[1]) !== pinned) {
+      console.error(
+        `${label} runtime is build ${match ? match[1] : 'unknown'}; expected ${OCR_RUNTIME_RELEASE}.`
+      );
+      console.error('Run "npm run ocr:runtime:fetch" to install the pinned build.');
+      failed = true;
+    }
   } catch (error) {
     console.error(`${label} runtime did not start: ${error.message}`);
     failed = true;

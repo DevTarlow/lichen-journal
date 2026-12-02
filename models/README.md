@@ -120,5 +120,6 @@ The GGUF quantizations are published by OpenBMB:
 - https://huggingface.co/openbmb/MiniCPM-OCR-1.0-gguf
 - https://huggingface.co/openbmb/MiniCPM-OCR-Jev-gguf
 
-The bundled OCR executable is from llama.cpp release b11901, MIT licensed:
+The bundled OCR and decision executables are from llama.cpp release b12909, MIT
+licensed:
 https://github.com/ggml-org/llama.cpp

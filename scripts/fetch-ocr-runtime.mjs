@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
 import {
   OCR_RUNTIME_MANIFEST,
+  OCR_RUNTIME_RELEASE,
   currentRuntimeKey
 } from './ocr-runtime-manifest.mjs';
 
@@ -16,6 +17,25 @@ const vendorRoot = path.join(__dirname, '..', 'vendor', 'llama');
 const key = currentRuntimeKey();
 const runtime = OCR_RUNTIME_MANIFEST[key];
 const cpuOnly = process.argv.includes('--cpu-only');
+const pinnedBuild = Number(String(OCR_RUNTIME_RELEASE).replace(/^b/, ''));
+
+// An installed runtime is only usable if it is the pinned build. The archive is
+// removed after install, so ask the binary itself; a re-pin must replace it.
+function runtimeBuild(binaryPath, targetDir) {
+  try {
+    // llama.cpp prints --version on stderr, so read both streams.
+    const result = spawnSync(binaryPath, ['--version'], {
+      cwd: targetDir,
+      encoding: 'utf8',
+      timeout: 20_000
+    });
+    const version = `${result.stdout || ''}${result.stderr || ''}`;
+    const match = /build (\d+)/i.exec(version);
+    return match ? Number(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
 
 function binaryName() {
   return process.platform === 'win32' ? 'llama-mtmd-cli.exe' : 'llama-mtmd-cli';
@@ -56,8 +76,14 @@ async function installVariant({ label, spec, targetDir }) {
   if (!spec) return;
   const binaryPath = path.join(targetDir, binaryName());
   if (fs.existsSync(binaryPath)) {
-    console.log(`${label} OCR runtime already present at ${targetDir}`);
-    return;
+    const build = runtimeBuild(binaryPath, targetDir);
+    if (build === null || build === pinnedBuild) {
+      console.log(`${label} OCR runtime already present at ${targetDir}`);
+      return;
+    }
+    console.log(
+      `${label} OCR runtime is build ${build}; replacing it with pinned ${OCR_RUNTIME_RELEASE}.`
+    );
   }
 
   fs.mkdirSync(targetDir, { recursive: true });
