@@ -59,6 +59,7 @@ verified, report the failure instead of committing a red tree.
 | `npm run smoke:ai` | Real model reflection + metadata + palette, direct in Node | AI prompt/runtime changes |
 | `npm run smoke:ai:gpu` | Same companion smoke on a host with a working video card; fails if the GPU was not used | Video-card/runtime changes |
 | `npm run smoke:ocr` | Real MiniCPM-OCR read of the committed fixture | OCR/runtime changes |
+| `npm run smoke:jev` | Real MiniCPM-OCR Jev decision on a fixture crop (skips when the optional reader is absent) | Decision-server/Jev changes |
 | `npm run selftest` | Packaged-style vault + optional companion/OCR + export + network + purge self-test | Before packaging or after main-process changes |
 | `npm run model:verify` | SHA-256 and size of the three development GGUFs | Release and dependency work |
 | `npm run ocr:runtime:fetch` | Download the pinned llama.cpp OCR runtimes for this platform (processor plus the Vulkan video-card build where available) | Fresh checkout or packaging |
@@ -225,8 +226,12 @@ invent credentials or rewrite the remote URL with a token.
   First-run setup downloads the companion and OCR weights from pinned HTTPS URLs,
   verifies size and SHA-256, and stores them in user data. The OCR
   `llama-mtmd-cli` runtimes remain bundled: a processor build everywhere plus a
-  Vulkan build under `gpu/` on Windows/Linux x64, and Metal on macOS. `getLlama`
-  must keep `build: 'never'` and `skipDownload: true`. Windows/Linux x64 default
+  Vulkan build under `gpu/` on Windows/Linux x64, and Metal on macOS. The same
+  pinned build carries `llama-server`, which serves the optional MiniCPM-OCR Jev
+  decision model on `127.0.0.1` for the length of one photo import; that loopback
+  child process is the only local socket in the app and must never accept a
+  non-loopback host. `getLlama` must keep `build: 'never'` and
+  `skipDownload: true`. Windows/Linux x64 default
   to the processor and may opt into the bundled Vulkan backend; Apple Silicon
   defaults to Metal and may switch to the processor using the Metal build with
   zero offloaded layers; Intel Macs and ARM Windows/Linux stay on the processor.

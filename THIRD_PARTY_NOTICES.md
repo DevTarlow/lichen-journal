@@ -17,6 +17,7 @@ Their licenses remain in effect.
 | node-llama-cpp | 3.22.x | MIT | https://github.com/withcatai/node-llama-cpp |
 | llama.cpp | node-llama-cpp bundled processor/Vulkan/Metal builds + b12909 processor/Vulkan/Metal OCR and decision runtimes | MIT | https://github.com/ggml-org/llama.cpp |
 | archiver | 7.x | MIT | https://github.com/archiverjs/node-archiver |
+| font8x8 glyph data | embedded 8x8 bitmap font | Public domain | https://github.com/dhepper/font8x8 |
 | MiniCPM-V 4.7 1B | Q4_K_M GGUF (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-V-4.7-1B |
 | MiniCPM-V 4.7 GGUF quantization | Q4_K_M (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf |
 | MiniCPM-OCR 1.0 | Q4_K_M GGUF + 4x projector (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-OCR-1.0 |
@@ -31,6 +32,10 @@ the application package. It is distributed under the Apache License 2.0. The
 complete license text is available at:
 
 https://www.apache.org/licenses/LICENSE-2.0
+
+The second-check reader renders the candidate text with an embedded 8x8 bitmap
+font (Daniel Hepper's font8x8, public domain, based on the public-domain IBM VGA
+font) so the renderer needs no native image library.
 
 Model card and limitations:
 

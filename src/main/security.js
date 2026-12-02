@@ -5,6 +5,11 @@ const { BrowserWindow } = require('electron');
 // These switches harden Chromium's network stack. The only deliberate network
 // client is the explicit model downloader in the main process, which uses
 // Node's HTTPS stack and verifies pinned hashes; do not add a renderer exception.
+//
+// The one local socket in the app is the bundled llama.cpp decision server used
+// by the optional second-check reader. It is spawned with `--host 127.0.0.1`,
+// answers on loopback only for the length of a photo import, and is never
+// reachable from the renderer or from the network.
 function applyOfflineSwitches(isPackaged) {
   const switches = [
     ['disable-background-networking', null],
