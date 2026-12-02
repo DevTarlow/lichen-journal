@@ -319,8 +319,8 @@ async function smoothScroll(locator, top) {
   }, top);
 }
 
-async function recordClipPhotoIntake(photoPath) {
-  console.log('\n[demo] Recording Clip 1 — Self-Healing Photo Intake...');
+async function recordClipPhotoIntake(photoPath, outName = 'clip-photo-intake') {
+  console.log(`\n[demo] Recording Photo Intake (${path.basename(photoPath)} -> ${outName})...`);
   if (!fs.existsSync(photoPath)) {
     throw new Error(`Photo file not found: ${photoPath}`);
   }
@@ -416,7 +416,7 @@ async function recordClipPhotoIntake(photoPath) {
 
     const recording = await recorder.stop();
     return encodeClip({
-      name: 'clip-photo-intake',
+      name: outName,
       ...recording,
       targetSec: 13.0,
       maxSec: 14.5
@@ -524,9 +524,10 @@ async function main() {
   }
   const arg = process.argv[2] || 'all';
   const photoPath = path.resolve(process.argv[3] || path.join(ROOT, 'journal-test-2.webp'));
+  const clip1Name = process.argv[4] || 'clip-photo-intake';
 
   if (arg === 'all' || arg === 'clip1') {
-    await recordClipPhotoIntake(photoPath);
+    await recordClipPhotoIntake(photoPath, clip1Name);
   }
   if (arg === 'all' || arg === 'clip2') {
     await recordClipPastEchoes();
