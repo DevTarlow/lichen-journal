@@ -563,7 +563,7 @@ function registerIpc() {
     const safeRequestId = requireRequestId(requestId);
     const safeText = requireText(text, 'Entry text', 2_000_000);
     const existing = ensureEntryFor(safeDate, safeText);
-    const result = await ai.threads({
+    const result = await ai.reflectThreads({
       text: safeText,
       requestId: safeRequestId,
       date: safeDate,

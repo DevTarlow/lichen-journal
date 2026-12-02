@@ -612,7 +612,7 @@ class AiEngine extends EventEmitter {
    * gate keep only real past pages. It stays in the existing request queue, so
    * it never interleaves with a reflection or metadata pass.
    */
-  async threads({ text, requestId, date = '', tools = [], getEntry, metadata = null } = {}) {
+  async reflectThreads({ text, requestId, date = '', tools = [], getEntry, metadata = null } = {}) {
     const entry = truncateForModel(text);
     if (!entry) {
       throw new AiEngineError('EMPTY_ENTRY', 'Write a little before looking for threads.');
