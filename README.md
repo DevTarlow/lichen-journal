@@ -604,9 +604,11 @@ without them, as the packaged app and the screenshot script do.
   the repository `models/` directory, so restore them with `npm run model:fetch`
   or download them again from first-run setup.
 - **Reset + mock** clears every entry and resets theme/preferences, but keeps
-  the downloaded models and the saved compute setting. It then seeds eight demo
-  entries relative to today so the calendar, companion rail, Finish page, and
-  reflection answers can be exercised without typing.
+  the downloaded models and the saved compute setting. It then seeds eleven demo
+  entries relative to today so the calendar, companion rail, reflection answers,
+  and the vault threads agent can be exercised without typing. Today's demo page
+  is left without a saved reading on purpose: **Finish page** then runs the live
+  metadata pass, and **Look for threads** has real past pages to check.
 
 Packaged smoke test:
 

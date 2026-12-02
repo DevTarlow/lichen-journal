@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Vault } from '../src/main/db.js';
 import { ModelStore } from '../src/main/model-manager.js';
 import { AppSettings } from '../src/main/app-settings.js';
-import { MOCK_ENTRY_COUNT } from '../src/main/dev-mock-data.js';
+import { DEMO_ENTRY_COUNT } from '../src/main/dev-mock-data.js';
 import { performDevReset } from '../src/main/dev-reset.js';
 
 const tempDirs = [];
@@ -130,9 +130,9 @@ describe('developer reset', () => {
     });
 
     expect(result.mode).toBe('mock');
-    expect(result.seeded.count).toBe(MOCK_ENTRY_COUNT);
-    expect(vault.getStats().entryCount).toBe(MOCK_ENTRY_COUNT);
-    expect(vault.getEntry('2026-03-15')?.title).toBe('Moss after the rain');
+    expect(result.seeded.count).toBe(DEMO_ENTRY_COUNT);
+    expect(vault.getStats().entryCount).toBe(DEMO_ENTRY_COUNT);
+    expect(vault.getEntry('2026-03-15')?.title).toBe('The pace of the cedar bench');
     expect(vault.getEntry('2026-03-15')).not.toBeNull();
     expect(fs.existsSync(path.join(modelDir, asset.file))).toBe(true);
     expect(settings.get().compute).toMatchObject({

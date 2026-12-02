@@ -22,7 +22,7 @@ function seedVault() {
     appVersion: 'screenshots'
   });
   vault.init();
-  seedMockJournal(vault);
+  seedMockJournal(vault, { finishToday: true, withThreads: true });
   vault.close();
 }
 
@@ -98,6 +98,21 @@ async function main() {
     await page.getByTestId('model-setup-not-now').click();
     await setup.waitFor({ state: 'hidden' });
 
+    // The privacy page-turn is good for people and bad for a scripted click
+    // sequence, so the fixture turns it off for the rest of the capture.
+    await page.evaluate(() => {
+      try {
+        const key = 'lichen.preferences';
+        const raw = window.localStorage.getItem(key);
+        const prefs = raw ? JSON.parse(raw) : {};
+        window.localStorage.setItem(key, JSON.stringify({ ...prefs, pageTurn: false }));
+      } catch {
+        // Preferences are best effort; the capture still works without them.
+      }
+    });
+    await page.reload();
+    await page.waitForSelector('.app-header', { timeout: 45_000 });
+
     await setTheme(page, 'light');
     await page.getByLabel('Entry title').waitFor({ state: 'visible' });
     await settle(page);
@@ -108,6 +123,13 @@ async function main() {
     await page
       .getByRole('heading', { name: 'Your page is complete.' })
       .waitFor({ state: 'visible', timeout: 30_000 });
+    // The stage focus scrolls the tall overview; start the capture at the card
+    // header so the whole composite is shown.
+    await page
+      .locator('.overview-pane')
+      .evaluate((node) => {
+        node.scrollTop = 0;
+      });
     await settle(page);
     await capture(page, 'lichen-dark.png');
 

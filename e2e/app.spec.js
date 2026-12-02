@@ -1346,7 +1346,7 @@ test('developer reset clears all data or keeps models with mock entries', async 
     await mockButton.click();
     await expect(page.getByRole('heading', { name: 'Reset and load mock data?' })).toBeVisible();
     await page.getByRole('button', { name: 'Reset and load mock data', exact: true }).click();
-    await expect(page.getByLabel('Entry title')).toHaveValue('Moss after the rain', {
+    await expect(page.getByLabel('Entry title')).toHaveValue('The pace of the cedar bench', {
       timeout: 30_000
     });
     await expect(page.getByText('Existing entry')).toHaveCount(0);
