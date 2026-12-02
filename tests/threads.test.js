@@ -46,10 +46,19 @@ const LINKS = [
 ];
 
 describe('verified threads', () => {
-  it('stores a verified link and returns it on the entry', () => {
+  it('stores a verified link with its verification trace and returns both on the entry', () => {
+    const trace = {
+      tools: [{ name: 'search_entries_fts', args: { query: 'river' }, rows: 1 }],
+      entriesChecked: 1,
+      linksVerified: 1,
+      dropped: 0,
+      retries: 0,
+      steps: [{ id: 'verify', label: 'Checked every quote', detail: '1 past page verified' }]
+    };
     const saved = vault.saveThreads('2026-11-03', {
       question: 'What does the river give you that the week does not?',
-      links: LINKS
+      links: LINKS,
+      trace
     });
     expect(saved.question).toBe('What does the river give you that the week does not?');
     expect(saved.links).toEqual([
@@ -60,10 +69,12 @@ describe('verified threads', () => {
         provenance: 'model'
       }
     ]);
+    expect(saved.trace).toEqual(trace);
 
     const entry = vault.getEntry('2026-11-03');
     expect(entry.threads.question).toBe(saved.question);
     expect(entry.threads.links).toHaveLength(1);
+    expect(entry.threads.trace).toEqual(trace);
     expect(vault.getEntry('2026-10-02').threads.links).toEqual([]);
   });
 

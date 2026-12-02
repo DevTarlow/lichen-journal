@@ -496,7 +496,8 @@ class Vault {
     const rows = this.#conn()
       .prepare(
         `SELECT source_date AS sourceDate, target_date AS targetDate,
-                anchor_sentence AS anchor, note, provenance, question
+                anchor_sentence AS anchor, note, provenance, question,
+                trace_json AS traceJson
          FROM threads
          WHERE source_date IN (${placeholders})
          ORDER BY id ASC`
@@ -504,10 +505,21 @@ class Vault {
       .all(...entryIds);
     for (const row of rows) {
       if (!map.has(row.sourceDate)) {
-        map.set(row.sourceDate, { question: row.question || '', links: [] });
+        const trace = parseJson(row.traceJson);
+        const group = { question: row.question || '', links: [] };
+        if (trace && typeof trace === 'object' && !Array.isArray(trace)) {
+          group.trace = trace;
+        }
+        map.set(row.sourceDate, group);
       }
       const group = map.get(row.sourceDate);
       if (!group.question && row.question) group.question = row.question;
+      if (!group.trace && row.traceJson) {
+        const trace = parseJson(row.traceJson);
+        if (trace && typeof trace === 'object' && !Array.isArray(trace)) {
+          group.trace = trace;
+        }
+      }
       group.links.push({
         date: row.targetDate,
         anchor: row.anchor,
@@ -1000,13 +1012,15 @@ class Vault {
     const safeDate = assertValidDate(date);
     const rows = this.#conn()
       .prepare(
-        `SELECT target_date AS targetDate, anchor_sentence AS anchor, note, provenance, question
+        `SELECT target_date AS targetDate, anchor_sentence AS anchor, note, provenance, question,
+                trace_json AS traceJson
          FROM threads
          WHERE source_date = ?
          ORDER BY id ASC`
       )
       .all(safeDate);
-    return {
+    const trace = parseJson(rows[0] && rows[0].traceJson);
+    const result = {
       question: (rows[0] && rows[0].question) || '',
       links: rows.map((row) => ({
         date: row.targetDate,
@@ -1015,6 +1029,10 @@ class Vault {
         provenance: 'model'
       }))
     };
+    if (trace && typeof trace === 'object' && !Array.isArray(trace)) {
+      result.trace = trace;
+    }
+    return result;
   }
 
   deleteThreadsFor(date) {

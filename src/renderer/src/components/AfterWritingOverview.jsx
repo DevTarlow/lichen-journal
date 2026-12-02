@@ -145,7 +145,7 @@ export default function AfterWritingOverview({
       ? {
           links: entry.threads.links,
           question: entry.threads.question || '',
-          trace: null
+          trace: entry.threads.trace || null
         }
       : null;
   const threads = foundThreads || savedThreads;
@@ -708,16 +708,14 @@ export default function AfterWritingOverview({
                   <SparkleIcon size={12} />
                   Threads
                 </p>
-                {!threads ? (
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={findThreads}
-                    disabled={threadsBusy || modelUnavailable || Boolean(busy)}
-                  >
-                    {threadsBusy ? 'Looking…' : 'Look for threads'}
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={findThreads}
+                  disabled={threadsBusy || modelUnavailable || Boolean(busy)}
+                >
+                  {threadsBusy ? 'Looking…' : threads ? 'Check again' : 'Look for threads'}
+                </button>
               </div>
               <p className="overview-copy">
                 {threads
@@ -769,7 +767,7 @@ export default function AfterWritingOverview({
                   </button>
                 </div>
               ) : null}
-              {threadTraceSteps.length ? (
+              {open && threadTraceSteps.length ? (
                 <AgentTrace
                   steps={threadTraceSteps}
                   note="Every quoted date and line above was checked against the vault on this device."
