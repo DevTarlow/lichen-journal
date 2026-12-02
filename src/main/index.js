@@ -645,6 +645,48 @@ function registerIpc() {
     return { canceled: false, status };
   });
 
+  async function loadNativeImage(filePath) {
+    let image = null;
+    try {
+      image = nativeImage.createFromPath(filePath);
+    } catch {
+      image = null;
+    }
+    if (image && !image.isEmpty()) return image;
+    if (!/\.webp$/i.test(String(filePath || ''))) return image;
+    if (!mainWindow || mainWindow.isDestroyed()) return image;
+
+    try {
+      const bytes = fs.readFileSync(filePath);
+      const srcUrl = `data:image/webp;base64,${bytes.toString('base64')}`;
+      const pngUrl = await mainWindow.webContents.executeJavaScript(`
+        new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = img.naturalWidth || img.width;
+              canvas.height = img.naturalHeight || img.height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0);
+              resolve(canvas.toDataURL('image/png'));
+            } catch {
+              resolve('');
+            }
+          };
+          img.onerror = () => resolve('');
+          img.src = ${JSON.stringify(srcUrl)};
+        })
+      `);
+      if (typeof pngUrl === 'string' && pngUrl.startsWith('data:image/png')) {
+        return nativeImage.createFromDataURL(pngUrl);
+      }
+    } catch {
+      // Fall back to returning null so the caller reports UNSUPPORTED_IMAGE.
+    }
+    return null;
+  }
+
   handle('ocr:status', async () => (ocr ? ocr.getStatus() : null));
 
   handle('ocr:pick-image', async () => {
@@ -688,12 +730,7 @@ function registerIpc() {
       );
     }
 
-    let image;
-    try {
-      image = nativeImage.createFromPath(filePath);
-    } catch {
-      image = null;
-    }
+    const image = await loadNativeImage(filePath);
     if (!image || image.isEmpty()) {
       throw new OcrEngineError(
         'UNSUPPORTED_IMAGE',
@@ -735,12 +772,7 @@ function registerIpc() {
       );
     }
 
-    let image;
-    try {
-      image = nativeImage.createFromPath(item.filePath);
-    } catch {
-      image = null;
-    }
+    const image = await loadNativeImage(item.filePath);
     if (!image || image.isEmpty()) {
       pendingImages.delete(safeToken);
       throw new OcrEngineError('INVALID_IMAGE', 'That photo could not be opened. Choose it again.');
