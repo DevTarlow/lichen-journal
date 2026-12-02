@@ -69,6 +69,13 @@ const photoReader = Object.freeze({
       'The photo reader could not start. Try again, or reinstall Lichen Journal if it keeps happening.',
     readFailed: 'The photo reader could not read this photo. Try a clearer or smaller photo.'
   }),
+  progress: Object.freeze({
+    reading: 'Reading the page',
+    checking: 'Checking each passage',
+    repairing: 'Repairing a doubtful line',
+    escalating: 'Re-reading a line with page vision',
+    finishing: 'Finishing up'
+  }),
   notes: Object.freeze({
     validationMissing:
       'The second-check reader is not installed, so this page was checked once. You can add it later in Settings.',

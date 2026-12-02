@@ -49,7 +49,10 @@ at a time — all running on the same machine, with no accounts and no cloud.
 - **Add a page from a photo.** Choose a photo of a handwritten or printed page,
   read it locally with MiniCPM-OCR, edit the text, and add it to a chosen day.
   Existing words are kept; the new text is added below them. The photo is never
-  saved or uploaded.
+  saved or uploaded. When the optional second-check reader is installed, each
+  passage is checked against the photo, doubtful lines are repaired and re-read
+  locally, and any line that still needs a person is shown with its own crop of
+  the page.
 - SQLite FTS5 search over titles and bodies, with highlighted snippets, prefix
   matching, and combined tag filters.
 - Timeline grouped by month, a Monday-first calendar colored by mood palettes,

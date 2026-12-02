@@ -30,6 +30,7 @@ const {
   supportedImageExtension
 } = require('./ocr-utils');
 const { ModelStore, ModelManagerError } = require('./model-manager');
+const { createPhotoIntake } = require('./photo-intake');
 const { DOWNLOADABLE_MODELS } = require('./model-catalog');
 const { model: modelCopy } = require('./copy');
 const {
@@ -104,11 +105,13 @@ let mainWindow = null;
 let vault = null;
 let ai = null;
 let ocr = null;
+let photoIntake = null;
 let modelStore = null;
 let settingsStore = null;
 let compute = null;
 const pendingImages = new Map();
 const tempOcrImages = new Set();
+const activePhotoReads = new Map();
 let allowClose = false;
 let closeRequested = false;
 let quitRequested = false;
@@ -441,6 +444,7 @@ function registerIpc() {
 
   handle('vault:purge', async ({ confirm }) => {
     ai.cancelAll();
+    cancelPhotoReads();
     if (ocr) ocr.cancelAll();
     const result = vault.purge({ confirm });
     broadcast('vault:changed', { reason: 'purge' });
@@ -715,22 +719,40 @@ function registerIpc() {
     );
     fs.writeFileSync(tempPath, png, { mode: 0o600 });
     tempOcrImages.add(tempPath);
+    const controller = new AbortController();
+    activePhotoReads.set(safeRequestId, controller);
     try {
-      const result = await ocr.recognize({ imagePath: tempPath, requestId: safeRequestId });
+      if (!photoIntake) {
+        throw new OcrEngineError(
+          'OCR_UNAVAILABLE',
+          'The photo reader is not ready yet. Try again in a moment.'
+        );
+      }
+      const result = await photoIntake.run({
+        imagePath: tempPath,
+        requestId: safeRequestId,
+        signal: controller.signal,
+        onProgress: (event) => broadcast('ocr:progress', event)
+      });
       pendingImages.delete(safeToken);
       return {
         ...result,
-        text: Array.from(result.text).slice(0, MAX_OCR_TEXT_CHARS).join('')
+        text: Array.from(result.text || '').slice(0, MAX_OCR_TEXT_CHARS).join('')
       };
     } finally {
+      activePhotoReads.delete(safeRequestId);
       fs.rmSync(tempPath, { force: true });
       tempOcrImages.delete(tempPath);
     }
   });
 
-  handle('ocr:cancel', async ({ requestId }) => ({
-    cancelled: ocr ? ocr.cancel(requireRequestId(requestId)) : false
-  }));
+  handle('ocr:cancel', async ({ requestId }) => {
+    const id = requireRequestId(requestId);
+    const controller = activePhotoReads.get(id);
+    if (controller) controller.abort();
+    const cancelledReading = ocr ? ocr.cancel(id) : false;
+    return { cancelled: Boolean(controller) || cancelledReading };
+  });
 
   ipcMain.on('app:flush-complete', (event) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -818,6 +840,7 @@ function requestRendererFlush() {
   if (closeRequested) return;
   closeRequested = true;
   if (modelStore) modelStore.cancel();
+  cancelPhotoReads();
   if (ocr) ocr.cancelAll();
   if (
     !mainWindow ||
@@ -901,20 +924,63 @@ function createWindow() {
   }
 }
 
+function cancelPhotoReads() {
+  for (const controller of activePhotoReads.values()) {
+    try {
+      controller.abort();
+    } catch {
+      // An already-aborted read is fine.
+    }
+  }
+}
+
 function syncModelPaths() {
   if (modelStore && ai) {
     ai.setModelPath(modelStore.getActivePath('companion'));
     ai.refreshModelPresence();
   }
   if (modelStore && ocr) {
+    if (photoIntake) {
+      photoIntake.dispose().catch(() => {});
+      photoIntake = null;
+    }
     try {
       ocr.setModelPaths(getOcrPaths());
       ocr.refreshStatus();
+      initPhotoIntake();
     } catch {
       // An in-flight OCR read keeps the old paths until it finishes.
     }
   }
   if (compute) broadcast('compute:changed', compute.getStatus());
+}
+
+function initPhotoIntake() {
+  if (!ocr || !modelStore) return null;
+  const pngFromBitmap = (bitmap) =>
+    nativeImage
+      .createFromBitmap(bitmap.data, { width: bitmap.width, height: bitmap.height })
+      .toPNG();
+  photoIntake = createPhotoIntake({
+    engine: ocr,
+    modelStore,
+    tempDir: app.getPath('temp'),
+    toBitmap: (filePath) => {
+      let image;
+      try {
+        image = nativeImage.createFromPath(filePath);
+      } catch {
+        return null;
+      }
+      if (!image || image.isEmpty()) return null;
+      const size = image.getSize();
+      return { width: size.width, height: size.height, data: image.getBitmap() };
+    },
+    encodeBitmap: pngFromBitmap,
+    toDataUrl: (bitmap) => `data:image/png;base64,${pngFromBitmap(bitmap).toString('base64')}`,
+    trackTempFile: (tempPath) => tempOcrImages.add(tempPath)
+  });
+  return photoIntake;
 }
 
 function initJournal() {
@@ -949,6 +1015,7 @@ function initJournal() {
     computeMode: initialMode
   });
   ocr.on('status', (status) => broadcast('ocr:status', status));
+  initPhotoIntake();
   compute = new ComputeController({
     settings: settingsStore,
     ai,
@@ -983,6 +1050,12 @@ async function cleanup() {
   } catch (error) {
     console.error('[lichen] model setup cleanup failed:', error.message);
   }
+  try {
+    if (photoIntake) await photoIntake.dispose();
+  } catch (error) {
+    console.error('[lichen] photo intake cleanup failed:', error.message);
+  }
+  photoIntake = null;
   try {
     if (ocr) ocr.dispose();
   } catch (error) {
