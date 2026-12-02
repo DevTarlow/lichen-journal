@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Calendar from './Calendar.jsx';
 import {
   dayParts,
@@ -118,9 +118,15 @@ export default function Sidebar({
   isOpen,
   onClose
 }) {
+  const [showAllTags, setShowAllTags] = useState(false);
   const filtering = Boolean(searchQuery.trim()) || activeTags.length > 0;
   const entries = searchResults || recentEntries;
   const shortcut = info && info.platform === 'darwin' ? '⌘K' : 'Ctrl K';
+  const TAG_CAP = 10;
+  const visibleTags = showAllTags
+    ? tags
+    : tags.filter((tag, index) => index < TAG_CAP || activeTags.includes(tag.name));
+  const hiddenTagCount = Math.max(0, tags.length - visibleTags.length);
 
   return (
     <aside className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="Journal navigation">
@@ -138,7 +144,7 @@ export default function Sidebar({
                 onClearSearch();
               }
             }}
-            placeholder="Search your pages"
+            placeholder="Search entries"
             aria-label="Search journal entries"
             spellCheck="false"
             autoComplete="off"
@@ -167,23 +173,34 @@ export default function Sidebar({
         </div>
         <div className="tag-filter-list">
           {tags.length ? (
-            tags.map((tag) => {
-              const active = activeTags.includes(tag.name);
-              return (
+            <>
+              {visibleTags.map((tag) => {
+                const active = activeTags.includes(tag.name);
+                return (
+                  <button
+                    key={tag.name}
+                    type="button"
+                    className={`tag-chip ${active ? 'is-active' : ''}`}
+                    onClick={() => onToggleTag(tag.name)}
+                    aria-pressed={active}
+                  >
+                    {tag.name}
+                    <span>{tag.count}</span>
+                  </button>
+                );
+              })}
+              {hiddenTagCount > 0 || (showAllTags && tags.length > TAG_CAP) ? (
                 <button
-                  key={tag.name}
                   type="button"
-                  className={`tag-chip ${active ? 'is-active' : ''}`}
-                  onClick={() => onToggleTag(tag.name)}
-                  aria-pressed={active}
+                  className="text-button tag-show-more"
+                  onClick={() => setShowAllTags((current) => !current)}
                 >
-                  {tag.name}
-                  <span>{tag.count}</span>
+                  {showAllTags ? 'Show fewer' : `+${hiddenTagCount} more`}
                 </button>
-              );
-            })
+              ) : null}
+            </>
           ) : (
-            <p className="tags-empty">Tags appear once the companion has read a page.</p>
+            <p className="tags-empty">Tags appear once your companion reads a page.</p>
           )}
         </div>
 
@@ -198,7 +215,7 @@ export default function Sidebar({
 
         <div className="timeline-head">
           <div>
-            <p className="eyebrow">{filtering ? 'Local search' : 'Timeline'}</p>
+            <p className="eyebrow">{filtering ? 'Search results' : 'Timeline'}</p>
             <h2>
               {filtering
                 ? `${entries.length} ${entries.length === 1 ? 'page' : 'pages'} found`
@@ -222,8 +239,8 @@ export default function Sidebar({
               onSelect={onSelectDate}
               emptyCopy={
                 filtering
-                  ? 'Nothing in your local vault matches that yet.'
-                  : 'Your first page is waiting. Write a few words to begin the timeline.'
+                  ? 'No pages match that search.'
+                  : 'Your first page is waiting. Write a few words to begin.'
               }
             />
           )}

@@ -285,7 +285,7 @@ describe('photo intake loop', () => {
     });
 
     expect(result.trace.judge).toBe('structural');
-    expect(result.notes.join(' ')).toContain('second-check reader is not installed');
+    expect(result.notes.join(' ')).toContain('Extra accuracy checking is not installed');
     expect(result.summary.total).toBe(3);
   });
 

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { THEME_PALETTES } from '../lib/preferences.js';
-import { backendLabel } from '../lib/compute.js';
 import ModelAssetList from './ModelAssetList.jsx';
 import {
   AlertIcon,
@@ -56,6 +55,13 @@ function PathRow({ label, value, onCopy }) {
   );
 }
 
+const SETTINGS_TABS = [
+  { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
+  { id: 'features', label: 'Smart features', icon: CpuIcon },
+  { id: 'backup', label: 'Backup & data', icon: FolderIcon },
+  { id: 'privacy', label: 'Privacy & about', icon: ShieldIcon }
+];
+
 export default function SettingsModal({
   open,
   onClose,
@@ -85,6 +91,7 @@ export default function SettingsModal({
   const busyRef = useRef(false);
   const purgeStepRef = useRef(0);
   const onCloseRef = useRef(onClose);
+  const [activeTab, setActiveTab] = useState('appearance');
   const [purgeStep, setPurgeStep] = useState(0);
   const [purgeText, setPurgeText] = useState('');
   const [purging, setPurging] = useState(false);
@@ -102,6 +109,7 @@ export default function SettingsModal({
 
   useEffect(() => {
     if (!open) return undefined;
+    setActiveTab('appearance');
     setPurgeStep(0);
     setPurgeText('');
     setOfflineResult(null);
@@ -129,7 +137,7 @@ export default function SettingsModal({
       if (event.key !== 'Tab' || !dialogRef.current) return;
       const focusables = Array.from(
         dialogRef.current.querySelectorAll(
-          'button:not([disabled]), input:not([disabled]), [href], select, textarea, [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]), input:not([disabled]), [href], select, textarea, summary, [tabindex]:not([tabindex="-1"])'
         )
       ).filter((element) => element.offsetParent !== null);
       if (!focusables.length) return;
@@ -159,6 +167,20 @@ export default function SettingsModal({
   const stats = info?.stats;
   const modelBytes = aiStatus?.modelBytes ?? info?.modelBytes;
   const accelNoun = compute?.noun === 'graphics chip' ? 'graphics chip' : 'video card';
+  const assetsMap = modelStatus?.assets || {};
+  const ocrParts = [assetsMap.ocrModel, assetsMap.ocrProjector].filter(Boolean);
+  const ocrInstalled = ocrParts.length > 0 && ocrParts.every((part) => part.state === 'ready');
+  const ocrBusy = ocrParts.some(
+    (part) =>
+      part.state === 'downloading' || part.state === 'verifying' || part.state === 'installing'
+  );
+  const companionAsset = assetsMap.companion;
+  const companionInstalled = companionAsset?.state === 'ready';
+  const companionDownloading =
+    companionAsset?.state === 'downloading' ||
+    companionAsset?.state === 'verifying' ||
+    companionAsset?.state === 'installing';
+  const modelQueueBusy = Boolean(modelStatus?.busy || modelStatus?.downloading);
 
   const handleCopy = async (value) => {
     if (!value) return false;
@@ -187,7 +209,7 @@ export default function SettingsModal({
   };
 
   const handlePurge = async () => {
-    if (purgeText !== 'PURGE' || purging) return;
+    if (purgeText.trim().toUpperCase() !== 'DELETE' || purging) return;
     setPurging(true);
     setPurgeError('');
     try {
@@ -223,6 +245,13 @@ export default function SettingsModal({
     }
   };
 
+  const downloadOcrGroup = async () => {
+    for (const id of ['ocrModel', 'ocrProjector']) {
+      if (assetsMap[id]?.state === 'ready') continue;
+      await onDownloadAsset?.(id);
+    }
+  };
+
   return (
     <div
       className="modal-scrim"
@@ -239,490 +268,562 @@ export default function SettingsModal({
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">Your data, under your roof</p>
-            <h2 id="settings-title">Vault settings</h2>
+            <p className="eyebrow">Private &amp; offline on this computer</p>
+            <h2 id="settings-title">Settings</h2>
           </div>
           <button
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Close vault settings"
+            aria-label="Close settings"
             disabled={purging}
           >
             <XIcon size={18} />
           </button>
         </header>
 
+        <nav className="settings-tabs" role="tablist" aria-label="Settings sections">
+          {SETTINGS_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={`settings-tab ${selected ? 'is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <Icon size={14} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         <div className="modal-body">
-          <section className="settings-section" aria-labelledby="preferences-heading">
-            <div className="settings-section-head">
-              <h3 id="preferences-heading">
-                <PaletteIcon size={15} />
-                Preferences
-              </h3>
-            </div>
-            <p className="settings-copy">
-              Small choices that make the room feel like yours. They stay on this device.
-            </p>
-
-            <div className="preference-group">
-              <span className="preference-label">Theme colors</span>
-              <p className="preference-hint">
-                Tints the paper, buttons, and soft glow in both light and dark mode.
-              </p>
-              <div className="palette-options" role="group" aria-label="Theme color palette">
-                {THEME_PALETTES.map((option) => {
-                  const selected = (preferences?.palette || 'lichen') === option.id;
-                  const swatches = theme === 'dark' ? option.darkSwatches : option.swatches;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={`palette-option ${selected ? 'is-selected' : ''}`}
-                      onClick={() => onPreferencesChange?.({ palette: option.id })}
-                      aria-pressed={selected}
-                    >
-                      <span className="palette-option-dots" aria-hidden="true">
-                        {swatches.map((color) => (
-                          <span key={color} style={{ background: color }} />
-                        ))}
-                      </span>
-                      <span className="palette-option-copy">
-                        <strong>{option.name}</strong>
-                        <span>{option.hint}</span>
-                      </span>
-                      {selected ? <CheckIcon size={13} className="palette-option-check" /> : null}
-                    </button>
-                  );
-                })}
+          {activeTab === 'appearance' ? (
+            <section className="settings-section" aria-labelledby="preferences-heading">
+              <div className="settings-section-head">
+                <h3 id="preferences-heading">
+                  <PaletteIcon size={15} />
+                  Appearance &amp; comfort
+                </h3>
               </div>
-            </div>
+              <p className="settings-copy">
+                Choose how your journal looks and feels. Preferences stay saved on this computer.
+              </p>
 
-            <label className="preference-toggle" htmlFor="pref-page-turn">
-              <span className="preference-text">
-                <span className="preference-label">Flip the page when you step away</span>
-                <span className="preference-hint">
-                  Covers the entry when the pointer leaves, the window loses focus, or you pause.
-                  This is a visual cover, not encryption or a password lock.
-                </span>
-              </span>
-              <span className="switch">
-                <input
-                  id="pref-page-turn"
-                  type="checkbox"
-                  checked={preferences?.pageTurn !== false}
-                  onChange={(event) => onPreferencesChange?.({ pageTurn: event.target.checked })}
-                />
-                <span className="switch-track" aria-hidden="true">
-                  <span className="switch-thumb" />
-                </span>
-              </span>
-            </label>
-
-            <label className="preference-toggle" htmlFor="pref-reduce-motion">
-              <span className="preference-text">
-                <span className="preference-label">Reduce motion</span>
-                <span className="preference-hint">
-                  Turns off the page-turn and fade animations, including loading spinners.
-                </span>
-              </span>
-              <span className="switch">
-                <input
-                  id="pref-reduce-motion"
-                  type="checkbox"
-                  checked={Boolean(preferences?.reduceMotion)}
-                  onChange={(event) => onPreferencesChange?.({ reduceMotion: event.target.checked })}
-                />
-                <span className="switch-track" aria-hidden="true">
-                  <span className="switch-thumb" />
-                </span>
-              </span>
-            </label>
-
-            {compute?.canChooseGpu && compute?.modelPresent ? (
-              <>
-                <label className="preference-toggle" htmlFor="pref-video-card">
-                  <span className="preference-text">
-                    <span className="preference-label">
-                      Faster answers with my {accelNoun}
-                    </span>
-                    <span className="preference-hint">
-                      Lets the companion and photo reader use your {accelNoun}. We&apos;ll
-                      check it before turning it on. Off keeps everything on the processor.
-                    </span>
-                  </span>
-                  <span className="switch">
-                    <input
-                      id="pref-video-card"
-                      type="checkbox"
-                      checked={compute.mode === 'gpu' || Boolean(computeBusy)}
-                      disabled={Boolean(computeBusy) || Boolean(aiBusy)}
-                      onChange={handleComputeToggle}
-                    />
-                    <span className="switch-track" aria-hidden="true">
-                      <span className="switch-thumb" />
-                    </span>
-                  </span>
-                </label>
-                <p className="settings-fineprint compute-fineprint" aria-live="polite">
-                  {computeBusy
-                    ? `Checking your ${accelNoun}…`
-                    : compute.mode === 'gpu'
-                      ? `Using your ${accelNoun}.`
-                      : computeError ||
-                        compute.lastError?.message ||
-                        'Using the processor.'}
+              <div className="preference-group">
+                <span className="preference-label">Theme colors</span>
+                <p className="preference-hint">
+                  Tints the paper, buttons, and soft glow in both light and dark mode.
                 </p>
-              </>
-            ) : null}
-          </section>
-
-          <section className="settings-section" aria-labelledby="storage-heading">
-            <div className="settings-section-head">
-              <h3 id="storage-heading">
-                <FolderIcon size={15} />
-                Storage
-              </h3>
-              <button type="button" className="button button-quiet button-small" onClick={onOpenFolder}>
-                <FolderIcon size={13} />
-                Open folder
-              </button>
-            </div>
-            <p className="settings-copy">
-              Everything lives in one SQLite file on this machine. Portable, inspectable, and
-              entirely yours.
-            </p>
-            <PathRow label="Vault database" value={info?.dbPath} onCopy={handleCopy} />
-            <PathRow label="Vault folder" value={info?.vaultDir} onCopy={handleCopy} />
-            <PathRow label="Application data" value={info?.userDataPath} onCopy={handleCopy} />
-            <div className="stat-grid">
-              <div>
-                <span>Entries</span>
-                <strong>{stats?.entryCount ?? '—'}</strong>
+                <div className="palette-options" role="group" aria-label="Theme color palette">
+                  {THEME_PALETTES.map((option) => {
+                    const selected = (preferences?.palette || 'lichen') === option.id;
+                    const swatches = theme === 'dark' ? option.darkSwatches : option.swatches;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className={`palette-option ${selected ? 'is-selected' : ''}`}
+                        onClick={() => onPreferencesChange?.({ palette: option.id })}
+                        aria-pressed={selected}
+                      >
+                        <span className="palette-option-dots" aria-hidden="true">
+                          {swatches.map((color) => (
+                            <span key={color} style={{ background: color }} />
+                          ))}
+                        </span>
+                        <span className="palette-option-copy">
+                          <strong>{option.name}</strong>
+                          <span>{option.hint}</span>
+                        </span>
+                        {selected ? <CheckIcon size={13} className="palette-option-check" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div>
-                <span>Words</span>
-                <strong>{(stats?.wordCount || 0).toLocaleString()}</strong>
-              </div>
-              <div>
-                <span>Vault size</span>
-                <strong>{formatBytes(stats?.vaultBytes ?? stats?.dbBytes)}</strong>
-              </div>
-              <div>
-                <span>Schema</span>
-                <strong>v{stats?.schemaVersion ?? 1}</strong>
-              </div>
-            </div>
-            <p className="settings-fineprint">
-              Local files are not encrypted by Lichen Journal. Anyone with access to your operating
-              system account can read this vault. Use your device&apos;s disk encryption.
-            </p>
-          </section>
 
-          <section className="settings-section" aria-labelledby="companion-heading">
-            <div className="settings-section-head">
-              <h3 id="companion-heading">
-                <CpuIcon size={15} />
-                Local companion
-              </h3>
-              <button
-                type="button"
-                className="button button-quiet button-small"
-                onClick={onReloadModel}
-                disabled={Boolean(aiBusy) || !aiStatus?.modelPresent}
-              >
-                <RefreshIcon size={13} />
-                {aiBusy === 'model' ? 'Waking…' : 'Reload model'}
-              </button>
-            </div>
-            <p className="settings-copy">
-              The local companion, downloaded once during setup and then run from
-              a file on this device. It uses the processor by default; the video
-              card switch in Preferences can use your {accelNoun} for faster answers.
-            </p>
-            <PathRow label="Model file" value={aiStatus?.modelPath || info?.modelPath} onCopy={handleCopy} />
-            <ModelAssetList
-              status={modelStatus}
-              assetIds={['companion']}
-              onDownload={onDownloadAsset}
-              onCancel={onCancelModel}
-              onImportFile={onImportModelFile}
-              compact
-            />
-            <div className="model-facts">
-              <span className={`status-pill ${aiStatus?.modelPresent ? 'is-ok' : 'is-warn'}`}>
-                {aiStatus?.modelPresent ? 'Model present' : 'Model missing'}
-              </span>
-              <span className="status-pill">{formatBytes(modelBytes)}</span>
-              <span className="status-pill">
-                {aiStatus?.state === 'ready'
-                  ? `${backendLabel(aiStatus.backend)} · ${aiStatus.threads} threads`
-                  : String(aiStatus?.state || 'idle').toUpperCase()}
-              </span>
-            </div>
-          </section>
+              <label className="preference-toggle" htmlFor="pref-page-turn">
+                <span className="preference-text">
+                  <span className="preference-label">Flip the page when you step away</span>
+                  <span className="preference-hint">
+                    Covers your writing when you switch apps or move your cursor outside the window.
+                    This is a visual privacy cover, not a password lock.
+                  </span>
+                </span>
+                <span className="switch">
+                  <input
+                    id="pref-page-turn"
+                    type="checkbox"
+                    checked={preferences?.pageTurn !== false}
+                    onChange={(event) => onPreferencesChange?.({ pageTurn: event.target.checked })}
+                  />
+                  <span className="switch-track" aria-hidden="true">
+                    <span className="switch-thumb" />
+                  </span>
+                </span>
+              </label>
 
-          <section className="settings-section" aria-labelledby="ocr-heading">
-            <div className="settings-section-head">
-              <h3 id="ocr-heading">
-                <PhotoIcon size={15} />
-                Photo pages
-              </h3>
-            </div>
-            <p className="settings-copy">
-              The photo reader reads photos of pages. It and its support file are
-              downloaded once; everything else ships with the app. Photo reading
-              uses the same video-card preference and falls back to the processor
-              automatically. The photo itself is never stored.
-            </p>
-            <PathRow label="Photo reader model" value={info?.ocrModelPath} onCopy={handleCopy} />
-            <PathRow
-              label="Photo reader support"
-              value={info?.ocrProjectorPath}
-              onCopy={handleCopy}
-            />
-            <PathRow label="Photo reader runtime" value={info?.ocrRuntimePath} onCopy={handleCopy} />
-            <PathRow
-              label="Page vision support"
-              value={info?.visionProjectorPath}
-              onCopy={handleCopy}
-            />
-            <ModelAssetList
-              status={modelStatus}
-              assetIds={['ocrModel', 'ocrProjector']}
-              onDownload={onDownloadAsset}
-              onCancel={onCancelModel}
-              onImportFile={onImportModelFile}
-              compact
-            />
-            <ModelAssetList
-              status={modelStatus}
-              assetIds={['visionProjector']}
-              onDownload={onDownloadAsset}
-              onCancel={onCancelModel}
-              onImportFile={onImportModelFile}
-              compact
-            />
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => onImportModelFolder?.()}
-              disabled={Boolean(modelStatus?.busy)}
-            >
-              Use a folder of model files
-            </button>
-            <p className="settings-fineprint">
-              Photo pages work entirely offline after setup. If a file is missing,
-              journaling and the companion still work; download it here when you are
-              ready.
-            </p>
-          </section>
+              <label className="preference-toggle" htmlFor="pref-reduce-motion">
+                <span className="preference-text">
+                  <span className="preference-label">Reduce motion</span>
+                  <span className="preference-hint">
+                    Turns off page-flip and fade animations.
+                  </span>
+                </span>
+                <span className="switch">
+                  <input
+                    id="pref-reduce-motion"
+                    type="checkbox"
+                    checked={Boolean(preferences?.reduceMotion)}
+                    onChange={(event) => onPreferencesChange?.({ reduceMotion: event.target.checked })}
+                  />
+                  <span className="switch-track" aria-hidden="true">
+                    <span className="switch-thumb" />
+                  </span>
+                </span>
+              </label>
 
-          <section className="settings-section" aria-labelledby="verification-heading">
-            <div className="settings-section-head">
-              <h3 id="verification-heading">
-                <CheckIcon size={15} />
-                Second checks
-              </h3>
-            </div>
-            <p className="settings-copy">
-              Optional extras that let the photo reader check its own work: a small
-              verification reader scores each passage against the photo, and any line
-              that stays doubtful is shown to you with its own crop of the page.
-              Without them, a page is still read once and every doubtful line is
-              still shown for you to fix.
-            </p>
-            <PathRow
-              label="Second-check reader"
-              value={info?.jevModelPath}
-              onCopy={handleCopy}
-            />
-            <PathRow
-              label="Second-check reader support"
-              value={info?.jevProjectorPath}
-              onCopy={handleCopy}
-            />
-            <ModelAssetList
-              status={modelStatus}
-              assetIds={['jevJudge', 'jevProjector']}
-              onDownload={onDownloadAsset}
-              onCancel={onCancelModel}
-              onImportFile={onImportModelFile}
-              compact
-            />
-          </section>
+              {compute?.canChooseGpu && compute?.modelPresent ? (
+                <>
+                  <label className="preference-toggle" htmlFor="pref-video-card">
+                    <span className="preference-text">
+                      <span className="preference-label">
+                        Faster answers with my {accelNoun}
+                      </span>
+                      <span className="preference-hint">
+                        Lets the companion and photo reader use your {accelNoun}. We&apos;ll run a
+                        quick check before turning it on.
+                      </span>
+                    </span>
+                    <span className="switch">
+                      <input
+                        id="pref-video-card"
+                        type="checkbox"
+                        checked={compute.mode === 'gpu' || Boolean(computeBusy)}
+                        disabled={Boolean(computeBusy) || Boolean(aiBusy)}
+                        onChange={handleComputeToggle}
+                      />
+                      <span className="switch-track" aria-hidden="true">
+                        <span className="switch-thumb" />
+                      </span>
+                    </span>
+                  </label>
+                  <p className="settings-fineprint compute-fineprint" aria-live="polite">
+                    {computeBusy
+                      ? `Checking your ${accelNoun}…`
+                      : compute.mode === 'gpu'
+                        ? `Using your ${accelNoun}.`
+                        : computeError ||
+                          compute.lastError?.message ||
+                          'Using the standard computer setting.'}
+                  </p>
+                </>
+              ) : null}
+            </section>
+          ) : null}
 
-          <section className="settings-section" aria-labelledby="security-heading">
-            <div className="settings-section-head">
-              <h3 id="security-heading">
-                <ShieldIcon size={15} />
-                Offline by design
-              </h3>
-              <button
-                type="button"
-                className="button button-quiet button-small"
-                onClick={handleOfflineCheck}
-                disabled={checkingOffline}
-              >
-                {checkingOffline ? <span className="tiny-spinner" /> : <LockIcon size={13} />}
-                {checkingOffline ? 'Checking…' : 'Verify offline'}
-              </button>
-            </div>
-            <ul className="security-list">
-              <li>The renderer cannot reach HTTP, HTTPS, WebSocket, or DNS traffic.</li>
-              <li>No accounts, analytics, crash reporting, sync, or auto-update channels.</li>
-              <li>Model files download only when you press a download button; after setup, no network is used.</li>
-              <li>The interface loads no remote fonts, images, or scripts.</li>
-            </ul>
-            <button type="button" className="button button-primary button-small" onClick={handleOfflineCheck} disabled={checkingOffline}>
-              <LockIcon size={13} />
-              {checkingOffline ? 'Running local check…' : 'Run air-gap self-check'}
-            </button>
-            {offlineResult ? (
-              <p className={`offline-result ${offlineResult.blocked ? 'is-blocked' : 'is-open'}`}>
-                {offlineResult.blocked ? <CheckIcon size={14} /> : <AlertIcon size={14} />}
-                {offlineResult.blocked
-                  ? 'Blocked. The probe could not reach the network.'
-                  : 'Unexpected: a network probe completed. Do not trust this build.'}
-              </p>
-            ) : null}
-          </section>
-
-          <section className="settings-section" aria-labelledby="export-heading">
-            <div className="settings-section-head">
-              <h3 id="export-heading">
-                <DownloadIcon size={15} />
-                Export
-              </h3>
-            </div>
-            <p className="settings-copy">
-              Bundle every entry into a ZIP of clean Markdown files plus a complete{' '}
-              <code>metadata.json</code>.
-            </p>
-            <div className="settings-action-row">
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={handleExport}
-                disabled={exporting}
-              >
-                {exporting ? <span className="tiny-spinner" /> : <DownloadIcon size={15} />}
-                {exporting ? 'Preparing ZIP…' : 'Export vault to ZIP'}
-              </button>
-              {lastExport ? <span className="export-path" title={lastExport}>{lastExport}</span> : null}
-            {exportError ? <span className="error-line">{exportError}</span> : null}
-            </div>
-          </section>
-
-          <section className="settings-section danger-section" aria-labelledby="danger-heading">
-            <div className="settings-section-head">
-              <h3 id="danger-heading">
-                <TrashIcon size={15} />
-                Clear all vault data
-              </h3>
-            </div>
-            {purgeStep === 0 ? (
-              <>
+          {activeTab === 'features' ? (
+            <>
+              <section className="settings-section" aria-labelledby="companion-heading">
+                <div className="settings-section-head">
+                  <h3 id="companion-heading">
+                    <CpuIcon size={15} />
+                    Core offline features
+                  </h3>
+                </div>
                 <p className="settings-copy">
-                  This permanently removes every entry, tag, reflection, and palette from this
-                  device. Export a copy first if there is any chance you want it.
+                  Downloaded once and run completely offline on this computer. Everything you write
+                  and photograph stays private.
                 </p>
-                <button type="button" className="button button-danger" onClick={() => setPurgeStep(1)}>
-                  <TrashIcon size={14} />
-                  Clear all vault data…
-                </button>
-              </>
-            ) : (
-              <div className="purge-confirm" role="alert">
-                <div className="purge-warning">
-                  <AlertIcon size={18} />
-                  <div>
-                    <strong>
-                      Delete {stats?.entryCount ?? 0} {(stats?.entryCount ?? 0) === 1 ? 'entry' : 'entries'} forever?
-                    </strong>
-                    <p>
-                      The database file will be removed from disk and a fresh empty vault will be
-                      created. This cannot be undone.
-                    </p>
+
+                <div className="model-assets">
+                  <div className={`model-asset ${companionInstalled ? 'is-ready' : ''}`}>
+                    <div className="model-asset-icon" aria-hidden="true">
+                      {companionInstalled ? <CheckIcon size={15} /> : <CpuIcon size={15} />}
+                    </div>
+                    <div className="model-asset-main">
+                      <div className="model-asset-head">
+                        <strong>Writing companion</strong>
+                        <span className={`model-asset-state ${companionInstalled ? 'is-ok' : ''}`}>
+                          {companionInstalled
+                            ? 'Installed'
+                            : companionDownloading
+                              ? 'Downloading'
+                              : 'Not installed'}
+                        </span>
+                      </div>
+                      <p className="model-group-desc">
+                        Reflection questions, mood &amp; theme summaries, colors, and past echoes.
+                      </p>
+                    </div>
+                    <div className="model-asset-actions">
+                      {companionDownloading ? (
+                        <button
+                          type="button"
+                          className="button button-quiet button-small"
+                          onClick={onCancelModel}
+                        >
+                          Cancel
+                        </button>
+                      ) : !companionInstalled ? (
+                        <button
+                          type="button"
+                          className="button button-quiet button-small"
+                          onClick={() => onDownloadAsset?.('companion')}
+                          disabled={modelQueueBusy}
+                        >
+                          Download
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className={`model-asset ${ocrInstalled ? 'is-ready' : ''}`}>
+                    <div className="model-asset-icon" aria-hidden="true">
+                      {ocrInstalled ? <CheckIcon size={15} /> : <PhotoIcon size={15} />}
+                    </div>
+                    <div className="model-asset-main">
+                      <div className="model-asset-head">
+                        <strong>Photo &amp; handwriting reader</strong>
+                        <span className={`model-asset-state ${ocrInstalled ? 'is-ok' : ''}`}>
+                          {ocrInstalled ? 'Installed' : ocrBusy ? 'Downloading' : 'Not installed'}
+                        </span>
+                      </div>
+                      <p className="model-group-desc">
+                        Turns photos of handwritten or printed pages into editable journal entries.
+                      </p>
+                    </div>
+                    <div className="model-asset-actions">
+                      {ocrBusy ? (
+                        <button
+                          type="button"
+                          className="button button-quiet button-small"
+                          onClick={onCancelModel}
+                        >
+                          Cancel
+                        </button>
+                      ) : !ocrInstalled ? (
+                        <button
+                          type="button"
+                          className="button button-quiet button-small"
+                          onClick={downloadOcrGroup}
+                          disabled={modelQueueBusy}
+                        >
+                          Download
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-                <div className="purge-actions">
+              </section>
+
+              <section className="settings-section" aria-labelledby="verification-heading">
+                <div className="settings-section-head">
+                  <h3 id="verification-heading">
+                    <CheckIcon size={15} />
+                    Extra handwriting accuracy (optional)
+                  </h3>
+                </div>
+                <p className="settings-copy">
+                  Optional downloads that double-check faint handwriting and describe sketches in
+                  photos. Photo reading works fine without them.
+                </p>
+                <ModelAssetList
+                  status={modelStatus}
+                  assetIds={['visionProjector', 'jevJudge', 'jevProjector']}
+                  onDownload={onDownloadAsset}
+                  onCancel={onCancelModel}
+                  onImportFile={onImportModelFile}
+                  showFile={false}
+                  compact
+                />
+              </section>
+
+              <section className="settings-section" aria-label="Advanced file options">
+                <details className="settings-disclosure">
+                  <summary>Advanced file &amp; troubleshooting options</summary>
+                  <div className="settings-disclosure-body">
+                    <div className="settings-action-row">
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        onClick={() => onImportModelFolder?.()}
+                        disabled={modelQueueBusy}
+                      >
+                        Import files from a folder
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        onClick={onReloadModel}
+                        disabled={Boolean(aiBusy) || !aiStatus?.modelPresent}
+                      >
+                        <RefreshIcon size={13} />
+                        {aiBusy === 'model' ? 'Restarting…' : 'Restart companion'}
+                      </button>
+                    </div>
+
+                    <div className="model-facts">
+                      <span className={`status-pill ${aiStatus?.modelPresent ? 'is-ok' : 'is-warn'}`}>
+                        {aiStatus?.modelPresent ? 'Companion installed' : 'Companion missing'}
+                      </span>
+                      <span className="status-pill">{formatBytes(modelBytes)}</span>
+                      <span className="status-pill">
+                        {aiStatus?.backend === 'gpu' || aiStatus?.backend === 'vulkan' || aiStatus?.backend === 'metal'
+                          ? 'Graphics chip'
+                          : 'Standard computer'}
+                      </span>
+                    </div>
+
+                    <ModelAssetList
+                      status={modelStatus}
+                      assetIds={['companion', 'ocrModel', 'ocrProjector']}
+                      onDownload={onDownloadAsset}
+                      onCancel={onCancelModel}
+                      onImportFile={onImportModelFile}
+                      compact
+                    />
+
+                    <PathRow label="Companion file" value={aiStatus?.modelPath || info?.modelPath} onCopy={handleCopy} />
+                    <PathRow label="Photo reader" value={info?.ocrModelPath} onCopy={handleCopy} />
+                    <PathRow label="Photo visual data" value={info?.ocrProjectorPath} onCopy={handleCopy} />
+                    <PathRow label="Photo reader engine" value={info?.ocrRuntimePath} onCopy={handleCopy} />
+                    <PathRow label="Handwriting clarity" value={info?.visionProjectorPath} onCopy={handleCopy} />
+                    <PathRow label="Accuracy checker" value={info?.jevModelPath} onCopy={handleCopy} />
+                    <PathRow label="Accuracy visual data" value={info?.jevProjectorPath} onCopy={handleCopy} />
+                  </div>
+                </details>
+              </section>
+            </>
+          ) : null}
+
+          {activeTab === 'backup' ? (
+            <>
+              <section className="settings-section" aria-labelledby="export-heading">
+                <div className="settings-section-head">
+                  <h3 id="export-heading">
+                    <DownloadIcon size={15} />
+                    Save a backup
+                  </h3>
+                </div>
+                <p className="settings-copy">
+                  Save a backup ZIP with a readable text file for every day plus your tags and moods.
+                </p>
+                <div className="settings-action-row">
                   <button
                     type="button"
-                    className="button button-quiet button-small"
+                    className="button button-primary"
                     onClick={handleExport}
-                    disabled={exporting || purging}
+                    disabled={exporting}
                   >
-                    <DownloadIcon size={13} />
-                    Export first
+                    {exporting ? <span className="tiny-spinner" /> : <DownloadIcon size={15} />}
+                    {exporting ? 'Preparing backup…' : 'Save backup (ZIP)'}
                   </button>
-                  <button
-                    type="button"
-                    className="button button-quiet button-small"
-                    onClick={() => {
-                      setPurgeStep(0);
-                      setPurgeText('');
-                    }}
-                    disabled={purging}
-                  >
-                    Cancel
+                  {lastExport ? <span className="export-path" title={lastExport}>{lastExport}</span> : null}
+                  {exportError ? <span className="error-line">{exportError}</span> : null}
+                </div>
+              </section>
+
+              <section className="settings-section" aria-labelledby="storage-heading">
+                <div className="settings-section-head">
+                  <h3 id="storage-heading">
+                    <FolderIcon size={15} />
+                    Where your journal lives
+                  </h3>
+                  <button type="button" className="button button-quiet button-small" onClick={onOpenFolder}>
+                    <FolderIcon size={13} />
+                    Open folder
                   </button>
                 </div>
-                <label className="purge-label" htmlFor="purge-confirmation">
-                  Type <strong>PURGE</strong> to confirm
-                </label>
-                <input
-                  id="purge-confirmation"
-                  className="purge-input"
-                  value={purgeText}
-                  onChange={(event) => setPurgeText(event.target.value)}
-                  placeholder="PURGE"
-                  autoComplete="off"
-                  spellCheck="false"
-                  disabled={purging}
-                />
+                <p className="settings-copy">
+                  Everything lives in one private file on this computer.
+                </p>
+                <div className="stat-grid">
+                  <div>
+                    <span>Entries</span>
+                    <strong>{stats?.entryCount ?? '—'}</strong>
+                  </div>
+                  <div>
+                    <span>Words</span>
+                    <strong>{(stats?.wordCount || 0).toLocaleString()}</strong>
+                  </div>
+                  <div>
+                    <span>Journal size</span>
+                    <strong>{formatBytes(stats?.vaultBytes ?? stats?.dbBytes)}</strong>
+                  </div>
+                </div>
+                <PathRow label="Journal file" value={info?.dbPath} onCopy={handleCopy} />
+                <PathRow label="Journal folder" value={info?.vaultDir} onCopy={handleCopy} />
+                <PathRow label="App data folder" value={info?.userDataPath} onCopy={handleCopy} />
+                <p className="settings-fineprint">
+                  Lichen Journal does not add its own file password. Anyone who can log into your
+                  computer account can read these files—turn on your computer&apos;s built-in disk
+                  encryption to protect them.
+                </p>
+              </section>
+
+              <section className="settings-section danger-section" aria-labelledby="danger-heading">
+                <div className="settings-section-head">
+                  <h3 id="danger-heading">
+                    <TrashIcon size={15} />
+                    Delete entire journal
+                  </h3>
+                </div>
+                {purgeStep === 0 ? (
+                  <>
+                    <p className="settings-copy">
+                      Permanently deletes every entry, tag, reflection, and color palette from this
+                      computer. Save a backup first if you might want a copy.
+                    </p>
+                    <button type="button" className="button button-danger" onClick={() => setPurgeStep(1)}>
+                      <TrashIcon size={14} />
+                      Delete entire journal…
+                    </button>
+                  </>
+                ) : (
+                  <div className="purge-confirm" role="alert">
+                    <div className="purge-warning">
+                      <AlertIcon size={18} />
+                      <div>
+                        <strong>
+                          Delete {stats?.entryCount ?? 0} {(stats?.entryCount ?? 0) === 1 ? 'entry' : 'entries'} forever?
+                        </strong>
+                        <p>
+                          Your journal file will be erased and replaced with a blank journal. This
+                          cannot be undone.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="purge-actions">
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        onClick={handleExport}
+                        disabled={exporting || purging}
+                      >
+                        <DownloadIcon size={13} />
+                        Save backup first
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-quiet button-small"
+                        onClick={() => {
+                          setPurgeStep(0);
+                          setPurgeText('');
+                        }}
+                        disabled={purging}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <label className="purge-label" htmlFor="purge-confirmation">
+                      Type <strong>DELETE</strong> to confirm
+                    </label>
+                    <input
+                      id="purge-confirmation"
+                      className="purge-input"
+                      value={purgeText}
+                      onChange={(event) => setPurgeText(event.target.value)}
+                      placeholder="DELETE"
+                      autoComplete="off"
+                      spellCheck="false"
+                      disabled={purging}
+                    />
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      onClick={handlePurge}
+                      disabled={purgeText.trim().toUpperCase() !== 'DELETE' || purging}
+                    >
+                      {purging ? <span className="tiny-spinner" /> : <TrashIcon size={14} />}
+                      {purging ? 'Deleting journal…' : 'Permanently delete journal'}
+                    </button>
+                    {purgeError ? <p className="offline-result is-open">{purgeError}</p> : null}
+                  </div>
+                )}
+              </section>
+            </>
+          ) : null}
+
+          {activeTab === 'privacy' ? (
+            <>
+              <section className="settings-section" aria-labelledby="security-heading">
+                <div className="settings-section-head">
+                  <h3 id="security-heading">
+                    <ShieldIcon size={15} />
+                    Offline by design
+                  </h3>
+                </div>
+                <ul className="security-list">
+                  <li>Your writing stays on this computer and is never uploaded anywhere.</li>
+                  <li>No accounts, analytics, crash reports, cloud sync, or auto-updaters.</li>
+                  <li>Smart features only download when you press Download; after that, no internet is used.</li>
+                  <li>All fonts and icons live inside the app—nothing is fetched from the web.</li>
+                </ul>
                 <button
                   type="button"
-                  className="button button-danger"
-                  onClick={handlePurge}
-                  disabled={purgeText !== 'PURGE' || purging}
+                  className="button button-primary button-small"
+                  onClick={handleOfflineCheck}
+                  disabled={checkingOffline}
                 >
-                  {purging ? <span className="tiny-spinner" /> : <TrashIcon size={14} />}
-                  {purging ? 'Clearing the vault…' : 'Permanently clear vault'}
+                  {checkingOffline ? <span className="tiny-spinner" /> : <LockIcon size={13} />}
+                  {checkingOffline ? 'Testing…' : 'Test offline protection'}
                 </button>
-                {purgeError ? <p className="offline-result is-open">{purgeError}</p> : null}
-              </div>
-            )}
-          </section>
+                {offlineResult ? (
+                  <p className={`offline-result ${offlineResult.blocked ? 'is-blocked' : 'is-open'}`}>
+                    {offlineResult.blocked ? <CheckIcon size={14} /> : <AlertIcon size={14} />}
+                    {offlineResult.blocked
+                      ? 'Passed. Outbound network connections are blocked.'
+                      : 'Unexpected: a network test reached outside. Do not trust this build.'}
+                  </p>
+                ) : null}
+              </section>
 
-          <section className="settings-section about-section" aria-labelledby="about-heading">
-            <div className="settings-section-head">
-              <h3 id="about-heading">
-                <InfoIcon size={15} />
-                About
-              </h3>
-            </div>
-            <p className="about-tagline">
-              Lichen Journal · Private daily writing. Everything you write stays on your
-              device. No subscriptions.
-            </p>
-            <div className="about-grid">
-              <span>Version</span>
-              <strong>{info?.appVersion || '—'}</strong>
-              <span>Electron</span>
-              <strong>{info?.electron || '—'}</strong>
-              <span>Platform</span>
-              <strong>{info ? `${info.platform} ${info.arch}` : '—'}</strong>
-              <span>Distribution</span>
-              <strong>GitHub · GPLv3</strong>
-            </div>
-          </section>
+              <section className="settings-section about-section" aria-labelledby="about-heading">
+                <div className="settings-section-head">
+                  <h3 id="about-heading">
+                    <InfoIcon size={15} />
+                    About
+                  </h3>
+                </div>
+                <p className="about-tagline">
+                  Lichen Journal · Private daily writing. Everything you write stays on this
+                  computer. No subscriptions.
+                </p>
+                <div className="about-grid">
+                  <span>Version</span>
+                  <strong>{info?.appVersion || '—'}</strong>
+                  <span>License</span>
+                  <strong>Open source (GPLv3)</strong>
+                </div>
+                <details className="settings-disclosure">
+                  <summary>System details</summary>
+                  <div className="settings-disclosure-body">
+                    <div className="about-grid">
+                      <span>Platform</span>
+                      <strong>{info ? `${info.platform} ${info.arch}` : '—'}</strong>
+                      <span>Runtime</span>
+                      <strong>{info?.electron ? `Electron ${info.electron}` : '—'}</strong>
+                      <span>Storage format</span>
+                      <strong>v{stats?.schemaVersion ?? 1}</strong>
+                    </div>
+                  </div>
+                </details>
+              </section>
+            </>
+          ) : null}
         </div>
 
         <footer className="modal-foot">
           <span className="modal-foot-note">
             <LockIcon size={12} />
-            No cloud. No account. No telemetry.
+            No cloud. No account. No tracking.
           </span>
           <button type="button" className="button button-quiet" onClick={onClose} disabled={purging}>
             Done

@@ -77,7 +77,7 @@ export default function Header({
           className="security-badge"
           data-testid="security-badge"
           onClick={onOpenSettings}
-          title="Stays offline after setup. Files download only when you ask. No accounts, no sync, no analytics."
+          title="Private & offline. Nothing leaves your computer. Files only download when you ask."
         >
           <LockIcon size={14} />
           <span>Private &amp; Offline</span>
@@ -87,21 +87,28 @@ export default function Header({
           type="button"
           className="icon-button settings-toggle"
           onClick={onOpenSettings}
-          aria-label="Open vault settings"
-          title="Vault settings"
+          aria-label="Open settings"
+          title="Settings"
         >
           <SettingsIcon size={18} />
         </button>
 
         <button
           type="button"
-          className="icon-button minimal-toggle"
+          className={minimal ? 'button button-quiet button-small minimal-toggle is-active' : 'icon-button minimal-toggle'}
           onClick={onToggleMinimal}
           aria-label={minimal ? 'Leave minimal writing mode' : 'Enter minimal writing mode'}
           aria-pressed={Boolean(minimal)}
-          title={minimal ? 'Leave minimal writing mode' : 'Minimal writing mode'}
+          title={minimal ? 'Leave focus mode (Esc)' : 'Focus mode'}
         >
-          {minimal ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+          {minimal ? (
+            <>
+              <EyeOffIcon size={16} />
+              <span className="minimal-exit-label">Exit focus · Esc</span>
+            </>
+          ) : (
+            <EyeIcon size={18} />
+          )}
         </button>
 
         <button
@@ -109,7 +116,7 @@ export default function Header({
           className="icon-button theme-toggle"
           onClick={onToggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={theme === 'dark' ? 'Parchment light theme' : 'Lichen dark theme'}
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
         >
           {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
         </button>
@@ -119,7 +126,7 @@ export default function Header({
           className="icon-button photo-toggle"
           onClick={onImportPhoto}
           aria-label="Add a page from a photo"
-          title="Add a page from a photo"
+          title="Import from a photo"
         >
           <PhotoIcon size={18} />
         </button>

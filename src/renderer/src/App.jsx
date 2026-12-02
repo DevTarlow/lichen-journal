@@ -28,24 +28,6 @@ import { useModelSetup } from './hooks/useModelSetup.js';
 import { useCompute } from './hooks/useCompute.js';
 import { excerpt, mergePageText } from './lib/text.js';
 
-const MODEL_SETUP_DISMISSED_KEY = 'lichen.model-setup-dismissed';
-
-function readModelSetupDismissed() {
-  try {
-    return window.localStorage.getItem(MODEL_SETUP_DISMISSED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function persistModelSetupDismissed() {
-  try {
-    window.localStorage.setItem(MODEL_SETUP_DISMISSED_KEY, '1');
-  } catch {
-    // A blocked storage area should not stop the journal.
-  }
-}
-
 function entryToSummary(entry) {
   if (!entry) return null;
   return {
@@ -95,9 +77,9 @@ function BootScreen() {
       <p className="eyebrow">Private daily writing</p>
       <h1>Lichen Journal</h1>
       <p className="boot-tagline">
-        Everything you write stays on your device. No subscriptions.
+        Everything you write stays on this computer. No subscriptions.
       </p>
-      <span className="boot-loader" aria-label="Opening the local vault" />
+      <span className="boot-loader" aria-label="Opening your journal" />
     </div>
   );
 }
@@ -107,11 +89,11 @@ function BootError({ error }) {
     <div className="boot-screen">
       <div className="boot-error-card" role="alert">
         <AlertIcon size={28} />
-        <p className="eyebrow">The vault did not open</p>
+        <p className="eyebrow">Could not open your journal</p>
         <h1>Lichen Journal could not start</h1>
         <p>
           {error?.message ||
-            'The local vault is unavailable. Your existing journal file was not modified.'}
+            'Your journal folder is unavailable. Your existing entries were not modified.'}
         </p>
         <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
           Try again
@@ -151,7 +133,6 @@ export default function App() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [modelSetupOpen, setModelSetupOpen] = useState(false);
-  const [modelSetupDismissed, setModelSetupDismissed] = useState(readModelSetupDismissed);
   const [resetMode, setResetMode] = useState(null);
   const [minimalMode, setMinimalMode] = useState(false);
 
@@ -285,8 +266,6 @@ export default function App() {
 
   const closeModelSetup = useCallback(() => {
     setModelSetupOpen(false);
-    setModelSetupDismissed(true);
-    persistModelSetupDismissed();
   }, []);
 
   const handleModelDownloadAsset = useCallback(
@@ -323,22 +302,6 @@ export default function App() {
       notify(error.message, 'error');
     }
   }, [modelSetup, notify]);
-
-  useEffect(() => {
-    if (bootState !== 'ready' || !modelSetup.status) return;
-    if (modelSetup.status.allReady) {
-      if (modelSetupDismissed) {
-        setModelSetupDismissed(false);
-        try {
-          window.localStorage.removeItem(MODEL_SETUP_DISMISSED_KEY);
-        } catch {
-          // Storage is optional.
-        }
-      }
-      return;
-    }
-    if (!modelSetupDismissed) setModelSetupOpen(true);
-  }, [bootState, modelSetup.status, modelSetupDismissed]);
 
   useEffect(() => {
     if (settingsOpen) compute.refresh();
@@ -614,7 +577,7 @@ export default function App() {
     try {
       const result = await api.vault.openFolder();
       if (!result.opened) {
-        notify(result.error || 'The vault folder could not be opened.', 'error');
+        notify(result.error || 'The journal folder could not be opened.', 'error');
       }
     } catch (error) {
       notify(error.message, 'error');
@@ -631,7 +594,7 @@ export default function App() {
       const result = await api.vault.exportZip();
       if (result && !result.canceled) {
         notify(
-          `Vault exported: ${result.entryCount} ${
+          `Backup saved: ${result.entryCount} ${
             result.entryCount === 1 ? 'entry' : 'entries'
           }.`,
           'success',
@@ -680,7 +643,7 @@ export default function App() {
     await flushDraft();
     const result = await api.vault.purge('PURGE');
     resetAfterPurge(result.info);
-    notify('Vault cleared. A fresh page is waiting.', 'success');
+    notify('Journal cleared. A fresh page is waiting.', 'success');
     setDataVersion((value) => value + 1);
     return result;
   }, [flushDraft, notify, resetAfterPurge]);
@@ -1117,6 +1080,10 @@ export default function App() {
             onSelectDate={selectDate}
             onAnswerQuestion={answerThreadQuestion}
             onOpenSettings={openSettings}
+            onOpenModelSetup={() => {
+              setOverviewOpen(false);
+              openModelSetup();
+            }}
           />
         </div>
 
@@ -1137,6 +1104,7 @@ export default function App() {
           onToggleTag={toggleTag}
           onSetMood={handleSetMood}
           onReadAgain={openReread}
+          onOpenOverview={openReview}
           onReflect={runReflect}
           onAnswerReflection={openCurrentAnswer}
           onCancel={companion.cancel}
@@ -1212,6 +1180,10 @@ export default function App() {
             setPhotoOpen(false);
             openSettings();
           }}
+          onOpenModelSetup={() => {
+            setPhotoOpen(false);
+            openModelSetup();
+          }}
         />
       ) : null}
 
@@ -1219,16 +1191,11 @@ export default function App() {
         <ModelSetupModal
           open
           status={modelSetup.status}
-          compute={compute.status}
-          computeBusy={compute.busy}
-          onUseCpu={compute.useCpu}
-          onTestGpu={compute.testGpu}
           onClose={closeModelSetup}
           onDownloadAll={modelSetup.downloadAll}
           onDownload={modelSetup.downloadAsset}
           onCancel={modelSetup.cancel}
           onImportFolder={modelSetup.importFolder}
-          onImportFile={modelSetup.importFile}
         />
       ) : null}
 

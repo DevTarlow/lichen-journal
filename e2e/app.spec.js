@@ -93,12 +93,12 @@ test('boots into an empty private vault', async () => {
   try {
     await expect(page.getByRole('heading', { name: 'Lichen Journal' }).first()).toBeVisible();
     await expect(page.getByTestId('security-badge')).toBeVisible();
-    await expect(page.getByText('A quiet place to notice', { exact: false })).toBeVisible();
+    await expect(page.getByText('A quiet place to put your day into words.', { exact: false })).toBeVisible();
     await expect(page.getByLabel('Journal entry')).toBeVisible();
     await expect(page.locator('.page-front .save-state')).toContainText('Not saved yet');
     await expect(page.locator('.editor-actions')).toHaveCount(0);
     await expect(page.locator('.sidebar-footer .vault-link')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Open vault settings' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Open settings' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Finish page' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Finish page' })).toBeDisabled();
     await expect(page.locator('.overview-pane')).toBeHidden();
@@ -116,7 +116,7 @@ test('autosaves on close, reloads, searches, and keeps theme', async () => {
   const userDataDir = makeUserDataDir();
   let { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('River notes');
     await page.getByLabel('Journal entry').fill(BODY);
     // Close before the 450ms autosave debounce so the close handshake is exercised.
@@ -152,14 +152,14 @@ test('settings exposes the vault, verifies offline, and double-confirms purge', 
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('To be cleared');
     await page.getByLabel('Journal entry').fill(BODY);
     await expect(page.locator('.page-front .save-state')).toContainText(/Saved at|Saved locally/);
 
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
+    await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Vault settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
     if (
       hasCompanionModel() &&
@@ -167,12 +167,19 @@ test('settings exposes the vault, verifies offline, and double-confirms purge', 
       process.arch === 'x64'
     ) {
       await expect(page.getByLabel('Faster answers with my video card')).toBeVisible();
-      await expect(page.getByText('Using the processor.')).toBeVisible();
+      await expect(page.getByText('Using the standard computer setting.')).toBeVisible();
     }
 
+    await page.getByRole('tab', { name: 'Privacy & about' }).click();
+    await page.getByRole('button', { name: 'Test offline protection' }).click();
+    await expect(page.getByText('Passed. Outbound network connections are blocked.')).toBeVisible({
+      timeout: 15_000
+    });
+
+    await page.getByRole('tab', { name: 'Backup & data' }).click();
     const databasePath = await page
       .locator('.path-row')
-      .filter({ hasText: 'Vault database' })
+      .filter({ hasText: 'Journal file' })
       .locator('code')
       .innerText();
     expect(databasePath).toContain(userDataDir);
@@ -188,8 +195,8 @@ test('settings exposes the vault, verifies offline, and double-confirms purge', 
     await app.evaluate(({ dialog }, destination) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
     }, exportPath);
-    await page.getByRole('button', { name: 'Export vault to ZIP' }).click();
-    await expect(page.getByText(/Vault exported: 1 entry/)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Save backup (ZIP)' }).click();
+    await expect(page.getByText(/Backup saved: 1 entry/)).toBeVisible({ timeout: 20_000 });
     expect(fs.existsSync(exportPath)).toBe(true);
     const archive = new AdmZip(exportPath);
     const names = archive.getEntries().map((entry) => entry.entryName);
@@ -197,27 +204,22 @@ test('settings exposes the vault, verifies offline, and double-confirms purge', 
     expect(names.some((name) => name.endsWith('.md'))).toBe(true);
     expect(JSON.parse(archive.readAsText('metadata.json')).entries).toHaveLength(1);
 
-    await page.getByRole('button', { name: 'Run air-gap self-check' }).click();
-    await expect(page.getByText('Blocked. The probe could not reach the network.')).toBeVisible({
-      timeout: 15_000
-    });
-
-    await page.getByRole('button', { name: 'Clear all vault data…' }).click();
+    await page.getByRole('button', { name: 'Delete entire journal…' }).click();
     await expect(page.getByText('Delete 1 entry forever?')).toBeVisible();
     const confirmInput = page.locator('#purge-confirmation');
     await expect(confirmInput).toBeVisible();
-    const destructive = page.getByRole('button', { name: 'Permanently clear vault' });
+    const destructive = page.getByRole('button', { name: 'Permanently delete journal' });
     await expect(destructive).toBeDisabled();
-    await confirmInput.fill('PURGE');
+    await confirmInput.fill('DELETE');
     await expect(destructive).toBeEnabled();
     await destructive.click();
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByText('A quiet place to notice', { exact: false })).toBeVisible();
+    await expect(page.getByText('A quiet place to put your day into words.', { exact: false })).toBeVisible();
     await expect(page.locator('.page-front .save-state')).toContainText('Not saved yet');
 
     await page.getByLabel('Search journal entries').fill('moss');
-    await expect(page.getByText('Nothing in your local vault matches that yet.')).toBeVisible();
+    await expect(page.getByText('No pages match that search.')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});
@@ -239,13 +241,13 @@ test('checks the video card without exposing driver details', async () => {
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
+    await page.getByRole('button', { name: 'Open settings' }).click();
     const toggle = page.getByLabel('Faster answers with my video card');
     await expect(toggle).toBeVisible();
     const status = page.locator('.compute-fineprint');
-    await expect(status).toContainText('Using the processor.');
+    await expect(status).toContainText('Using the standard computer setting.');
     await toggle.click();
-    await expect(status).toContainText(/Using your video card|processor/i, {
+    await expect(status).toContainText(/Using your video card|standard computer setting/i, {
       timeout: 90_000
     });
     const copy = await status.innerText();
@@ -260,7 +262,7 @@ test('checks the video card without exposing driver details', async () => {
       expect(copy).toMatch(/Using your video card/i);
     } else {
       expect(saved.compute.verified).toBe(false);
-      expect(copy).toMatch(/processor/i);
+      expect(copy).toMatch(/standard computer setting/i);
     }
     expect(errors).toEqual([]);
   } finally {
@@ -278,7 +280,7 @@ test('Finish page walks the page through the after-writing overview', async () =
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('Late afternoon');
     await page
       .getByLabel('Journal entry')
@@ -298,10 +300,8 @@ test('Finish page walks the page through the after-writing overview', async () =
 
     await page
       .locator('.companion-card')
-      .getByRole('button', { name: 'Reflect with companion' })
+      .getByRole('button', { name: 'Ask a question' })
       .click();
-    // The finished question opens the answer box; dismiss it here so the rest
-    // of the after-writing flow can be exercised.
     const answerDialog = page.getByRole('dialog');
     await expect(answerDialog).toBeVisible({ timeout: 60_000 });
     await expect(answerDialog).toContainText('?');
@@ -310,70 +310,48 @@ test('Finish page walks the page through the after-writing overview', async () =
     const finishedReflection = page.locator('.reflection-quote:not(.is-streaming)');
     await expect(finishedReflection).toBeVisible({ timeout: 60_000 });
     await expect(finishedReflection).toContainText('?');
-    await expect(page.locator('.companion-status')).toContainText('Online');
+    await expect(page.locator('.companion-status')).toContainText('Ready');
 
-    // The pill stays simple; the info button reveals the runtime details.
+    // Moving to the companion rail must not cover the page; details omit CPU threads.
+    await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
     await page.locator('.companion-info').hover();
     const companionDetails = page.locator('.companion-status-tooltip');
     await expect(companionDetails).toBeVisible();
-    await expect(companionDetails).toContainText('Processor');
-    await expect(companionDetails).toContainText(/threads/i);
-    await expect(companionDetails).toContainText('Model');
+    await expect(companionDetails).toContainText('This computer');
+    await expect(companionDetails).not.toContainText(/threads/i);
+    await expect(companionDetails).toContainText('Size');
 
     const overview = page.locator('.overview-pane');
     await expect(overview).toBeHidden();
-    // The companion click moved the pointer away, so the page may be resting.
-    await page.mouse.move(760, 420);
-    await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
     await page.getByRole('button', { name: 'Finish page' }).click();
     await expect(overview).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'How did this page feel?' })).toBeVisible({
-      timeout: 90_000
+    await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible({
+      timeout: 120_000
     });
 
-    const moodReadout = overview.locator('.mood-readout');
-    await expect(moodReadout).toBeVisible();
-    await overview.getByRole('button', { name: /Mood 8 of 10/ }).click();
-    await expect(moodReadout).toContainText('8');
-    await overview.getByRole('button', { name: /Continue to themes/ }).click();
-
-    await expect(page.getByRole('heading', { name: 'What was this page about?' })).toBeVisible();
-    await expect(overview.locator('.emotion-badge.is-filled')).toBeVisible({ timeout: 60_000 });
-    await expect(overview.locator('.tag-cloud .tag-chip').first()).toBeVisible();
-    await overview.getByRole('button', { name: /Continue to palette/ }).click();
-
-    await expect(page.getByRole('heading', { name: 'What color was today?' })).toBeVisible();
-    await expect(overview.locator('.palette-swatch')).toHaveCount(3, { timeout: 60_000 });
-    await overview.getByRole('button', { name: /See the overview/ }).click();
-
-    await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
     const rows = overview.locator('.overview-rows');
     await expect(rows).toContainText('Mood');
-    await expect(rows).toContainText('8 / 10');
     await expect(rows).toContainText('Themes');
-    await expect(rows).toContainText('Palette');
+    await expect(rows).toContainText('Page colors');
+    await overview.getByRole('button', { name: /Mood 8 of 10/ }).click();
+    await expect(rows).toContainText('8 / 10');
 
     await overview.locator('.overview-back').click();
     await expect(overview).toBeHidden();
     await expect(page.getByLabel('Entry title')).toHaveValue('Late afternoon');
     await expect(page.getByLabel('Journal entry')).toHaveValue(/small ache/);
 
-    // Once mood, themes, and palette are settled, the footer shows a finished
-    // status and a separate Review action.
     await expect(page.locator('.finish-status')).toContainText('Page finished');
     await expect(page.getByRole('button', { name: 'Page finished' })).toHaveCount(0);
     const reviewButton = page.getByRole('button', { name: 'Review' });
     await expect(reviewButton).toBeVisible();
 
-    // Review opens step four (Overview) with the saved reading, without
-    // re-reading the page or overwriting the mood picked earlier.
     await reviewButton.click();
     await expect(overview).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
-    await expect(overview.locator('.overview-step.is-current')).toContainText('Overview');
     await expect(rows).toContainText('8 / 10');
     await expect(rows).toContainText('Themes');
-    await expect(rows).toContainText('Palette');
+    await expect(rows).toContainText('Page colors');
     await overview.locator('.overview-back').click();
     await expect(overview).toBeHidden();
 
@@ -429,25 +407,16 @@ test('Review reopens a saved reading without re-reading the page', async () => {
     await expect(page.locator('.finish-status')).toContainText('Page finished');
     await page.getByRole('button', { name: 'Review' }).click();
 
-    // Opening Review must not trigger a fresh model pass, and it lands on
-    // step four (Overview) rather than restarting the ritual.
     await expect(page.getByRole('heading', { name: 'Reading your page…' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
-    await expect(page.locator('.overview-step.is-current')).toContainText('Overview');
     const rows = page.locator('.overview-rows');
     await expect(rows).toContainText('7 / 10');
     await expect(rows).toContainText('Themes');
-    await expect(rows).toContainText('Palette');
+    await expect(rows).toContainText('Page colors');
 
-    // Review lets you nudge mood, tint the page, or step back through stages
-    // without re-running the model.
     await page.getByTestId('overview-mood-plus').click();
     await expect(rows).toContainText('8 / 10');
-    await rows.getByRole('button', { name: /Use #9db28f/i }).click();
-    await page.locator('.overview-step', { hasText: 'Themes' }).click();
-    await expect(page.getByRole('heading', { name: 'What was this page about?' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Reading your page…' })).toHaveCount(0);
-    await page.locator('.overview-step', { hasText: 'Overview' }).click();
+    await rows.getByRole('button', { name: /Tint page with #9db28f/i }).click();
     await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
@@ -508,7 +477,7 @@ test('finds verified threads from the writer\'s own past pages', async () => {
 
     const card = page.getByTestId('threads-card');
     await expect(card).toBeVisible();
-    await card.getByRole('button', { name: 'Look for threads' }).click();
+    await card.getByRole('button', { name: 'Find past echoes' }).click();
 
     // The trace appears once the bounded loop has planned, queried, and passed
     // the local grounding gate.
@@ -516,8 +485,8 @@ test('finds verified threads from the writer\'s own past pages', async () => {
     await expect(traceToggle).toBeVisible({ timeout: 150_000 });
     await traceToggle.click();
     await expect(card.getByTestId('agent-trace-body')).toBeVisible();
-    await expect(card.getByTestId('agent-trace-body')).toContainText(/Checked the vault/i);
-    await expect(card.getByTestId('agent-trace-body')).toContainText(/verified against the vault/i);
+    await expect(card.getByTestId('agent-trace-body')).toContainText(/Searched earlier entries/i);
+    await expect(card.getByTestId('agent-trace-body')).toContainText(/verified against your entries/i);
     await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible();
 
     const links = card.getByTestId('threads-links');
@@ -551,7 +520,7 @@ test('finds verified threads from the writer\'s own past pages', async () => {
       expect(todayMdEntry).toBeTruthy();
       expect(archive.readAsText(todayMdEntry.entryName)).toContain('## Threads');
     } else {
-      await expect(card.getByTestId('threads-empty')).toContainText(/echoes this page/i);
+      await expect(card.getByTestId('threads-empty')).toContainText(/No past entries/i);
     }
     expect(errors).toEqual([]);
   } finally {
@@ -775,11 +744,12 @@ test('enters and leaves minimal writing mode', async () => {
     await expect(page.getByLabel('Entry title')).toBeVisible();
     await expect(page.getByLabel('Journal entry')).toBeVisible();
 
-    // The privacy page-turn still works while minimal mode is on. Enter the
-    // page first so the pointer actually crosses its boundary when leaving.
+    // The privacy page-turn still works when leaving the app window in minimal mode.
     await page.mouse.move(760, 420);
     await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
-    await page.mouse.move(4, 4);
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
     await expect(page.locator('.page-flip')).toHaveClass(/is-covered/, { timeout: 5000 });
     await page.mouse.move(760, 420);
     await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
@@ -835,8 +805,8 @@ test('rail admits when a reading fell back locally', async () => {
     await expect(thisPage.locator('.page-note')).toContainText(
       "The companion couldn't finish reading this page."
     );
-    await expect(thisPage.locator('.page-vibe-note')).toContainText('local tint');
-    await expect(thisPage.locator('.page-empty')).toContainText('Not read yet.');
+    await expect(thisPage.locator('.page-vibe-note')).toContainText('preset colors');
+    await expect(thisPage.locator('.page-empty')).toContainText('Not set');
 
     // Recovery routes into the reading ritual rather than duplicating it.
     await thisPage.getByRole('button', { name: 'Read again' }).click();
@@ -939,7 +909,7 @@ test('Finish page reads a page before any reflection has loaded the model', asyn
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('First read');
     await page
       .getByLabel('Journal entry')
@@ -948,11 +918,9 @@ test('Finish page reads a page before any reflection has loaded the model', asyn
       );
     await expect(page.locator('.page-front .save-state')).toContainText(/Saved at|Saved locally/);
 
-    // No reflection first: this used to build the JSON grammar before the model
-    // had loaded, then leave the overview stuck on "Reading your page…".
     await page.getByRole('button', { name: 'Finish page' }).click();
-    await expect(page.getByRole('heading', { name: 'How did this page feel?' })).toBeVisible({
-      timeout: 90_000
+    await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible({
+      timeout: 120_000
     });
     await expect(page.locator('.overview-warning')).toHaveCount(0);
 
@@ -979,13 +947,13 @@ test('preferences change the palette, page-turn, and motion and persist', async 
   const userDataDir = makeUserDataDir();
   let { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('Preferences');
     await page.getByLabel('Journal entry').fill(BODY);
     await expect(page.locator('.page-front .save-state')).toContainText(/Saved at|Saved locally/);
 
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Preferences' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Appearance & comfort' })).toBeVisible();
 
     await page.getByRole('button', { name: /River/ }).click();
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'river');
@@ -999,8 +967,9 @@ test('preferences change the palette, page-turn, and motion and persist', async 
     await expect(page.locator('html')).toHaveAttribute('data-reduce-motion', 'true');
     await page.getByRole('button', { name: 'Done' }).click();
 
-    // With the page-turn off, leaving the page no longer covers it.
-    await page.mouse.move(4, 4);
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
     await page.waitForTimeout(900);
     await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
     expect(errors).toEqual([]);
@@ -1010,7 +979,7 @@ test('preferences change the palette, page-turn, and motion and persist', async 
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'river');
     await expect(page.locator('html')).toHaveAttribute('data-reduce-motion', 'true');
 
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
+    await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(
       page.getByRole('checkbox', { name: /Flip the page when you step away/ })
     ).not.toBeChecked();
@@ -1027,13 +996,20 @@ test('the page turns private when the pointer leaves and returns on hover or typ
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('Private page');
     await page.getByLabel('Journal entry').fill(BODY);
     await expect(page.locator('.page-front .save-state')).toContainText(/Saved at|Saved locally/);
 
+    // Moving to the sidebar or companion rail inside the window keeps the page open.
     await page.getByLabel('Search journal entries').click();
-    await page.mouse.move(4, 4);
+    await page.waitForTimeout(600);
+    await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
+
+    // Leaving the app window covers the page.
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
     await expect(page.locator('.page-flip')).toHaveClass(/is-covered/);
 
     await page.mouse.move(700, 400);
@@ -1041,7 +1017,9 @@ test('the page turns private when the pointer leaves and returns on hover or typ
     await expect(page.getByLabel('Journal entry')).toHaveValue(BODY);
 
     await page.getByLabel('Journal entry').click();
-    await page.mouse.move(4, 4);
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
     await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
     await page.waitForTimeout(5000);
     await expect(page.locator('.page-flip')).toHaveClass(/is-covered/);
@@ -1102,7 +1080,7 @@ test('adds a page from a photo without replacing existing words', async () => {
     await page.getByRole('button', { name: 'Add a page from a photo' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Bring a page into the journal' })
+      page.getByRole('heading', { name: 'Add a handwritten or printed page' })
     ).toBeVisible();
     await expect(page.getByText('This day already has words.', { exact: false })).toBeVisible();
 
@@ -1115,16 +1093,16 @@ test('adds a page from a photo without replacing existing words', async () => {
 
     const summary = page.getByTestId('photo-agent-summary');
     await expect(summary).toBeVisible();
-    await expect(summary).toContainText(/Verified \d+\/\d+ passages/);
+    await expect(summary).toContainText(/\d+ of \d+ sections read clearly/);
     await page.getByTestId('agent-trace-toggle').click();
     await expect(page.getByTestId('agent-trace-body')).toBeVisible();
     await expect(page.getByTestId('agent-trace-body')).toContainText(/Read the page/i);
     if (hasJev) {
-      await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
-      await expect(page.getByTestId('agent-trace-body')).toContainText(/Passage 1/);
-      await expect(page.getByTestId('agent-trace-body')).toContainText(/\d\.\d{2}/);
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/extra accuracy check/i);
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/Section 1/);
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/\d+%/);
     }
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/On this device/i);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/Read using/i);
 
     const lingering = fs
       .readdirSync(os.tmpdir())
@@ -1277,7 +1255,7 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
     const summary = page.getByTestId('photo-agent-summary');
     await expect(summary).toBeVisible();
     await expect(summary).toContainText(
-      'Verified 1/4 passages · Auto-repaired 1 doubtful line · 1 sketch noted · 2 lines need your eyes'
+      '1 of 4 sections read clearly · 1 fixed automatically · 1 sketch described · 2 lines to double-check'
     );
 
     const reviewRegions = page.getByTestId('ocr-review-region');
@@ -1303,11 +1281,13 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
 
     await page.getByTestId('agent-trace-toggle').click();
     await expect(page.getByTestId('agent-trace-body')).toBeVisible();
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/Passage 1/);
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/0\.96 · verified/);
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/0\.42 → 0\.71 \(levels\) · needs review/);
-    await expect(page.getByTestId('agent-trace-body')).toContainText(/sketch noted/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/extra accuracy check/i);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/Section 1/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/96% · clear/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(
+      /42% → 71% \(adjusted lighting\) · double-check/
+    );
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/sketch described/);
 
     await page.getByRole('button', { name: 'Add to journal' }).click();
     await expect(page.getByText(/Page added from photo/)).toBeVisible({ timeout: 20_000 });
@@ -1326,8 +1306,11 @@ test('shows optional verification and vision assets in vault settings', async ()
   const userDataDir = makeUserDataDir();
   const { app, page, errors } = await launchApp(userDataDir);
   try {
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Second checks' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    await page.getByRole('tab', { name: 'Smart features' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Extra handwriting accuracy (optional)' })
+    ).toBeVisible();
     for (const id of ['visionProjector', 'jevJudge', 'jevProjector']) {
       await expect(page.getByTestId(`model-asset-${id}`)).toBeVisible();
     }
@@ -1358,76 +1341,6 @@ test('shows optional verification and vision assets in vault settings', async ()
 });
 
 
-test('keeps first-run setup on the processor when the video-card check fails', async () => {
-  test.setTimeout(120_000);
-  const userDataDir = makeUserDataDir();
-  const modelDir = fs.mkdtempSync(path.join(ROOT, '.e2e-models-'));
-  const bodies = {
-    '/companion': Buffer.from('companion-model-'.repeat(200)),
-    '/ocr': Buffer.from('ocr-model-'.repeat(200)),
-    '/projector': Buffer.from('projector-'.repeat(200))
-  };
-  const { server, base } = await startModelServer(bodies);
-  const manifest = [
-    {
-      id: 'companion',
-      label: 'Companion',
-      file: 'MiniCPM-V-4_7-1B-Q4_K_M.gguf',
-      bytes: bodies['/companion'].length,
-      sha256: crypto.createHash('sha256').update(bodies['/companion']).digest('hex'),
-      url: `${base}/companion`
-    },
-    {
-      id: 'ocrModel',
-      label: 'Photo reader',
-      file: 'MiniCPM-OCR-1_0-Q4_K_M.gguf',
-      bytes: bodies['/ocr'].length,
-      sha256: crypto.createHash('sha256').update(bodies['/ocr']).digest('hex'),
-      url: `${base}/ocr`
-    },
-    {
-      id: 'ocrProjector',
-      label: 'Vision projector',
-      file: 'mmproj-model-f16-4x.gguf',
-      bytes: bodies['/projector'].length,
-      sha256: crypto.createHash('sha256').update(bodies['/projector']).digest('hex'),
-      url: `${base}/projector`
-    }
-  ];
-
-  const { app, page, errors } = await launchApp(userDataDir, {
-    LICHEN_MODEL_DIR: modelDir,
-    LICHEN_MODEL_TEST_MANIFEST: JSON.stringify(manifest)
-  }, { dismissModelSetup: false });
-  try {
-    const setup = page.getByTestId('model-setup');
-    await expect(setup).toBeVisible({ timeout: 30_000 });
-    await expect(setup).toHaveAttribute('data-state', 'setup');
-    await page.getByTestId('model-setup-primary').click();
-    await expect(setup).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-    await expect(setup).not.toContainText(/GGUF|Hugging Face|OCR/i);
-    await page.getByTestId('compute-choice-gpu').click();
-    await page.getByTestId('model-setup-primary').click();
-    await expect(page.getByTestId('model-setup-primary')).toBeVisible({
-      timeout: 90_000
-    });
-    await expect(page.getByTestId('compute-status')).toHaveAttribute('data-mode', 'cpu');
-    await expect(page.getByTestId('compute-status')).toHaveAttribute('data-error-code', /.+/);
-    await page.getByTestId('model-setup-primary').click();
-    await expect(setup).toHaveCount(0);
-    const settings = JSON.parse(fs.readFileSync(path.join(userDataDir, 'settings.json'), 'utf8'));
-    expect(settings.compute.mode).toBe('cpu');
-    expect(settings.compute.choiceMade).toBe(true);
-    expect(settings.compute.lastError.code).toBeTruthy();
-    expect(errors).toEqual([]);
-  } finally {
-    await app.close().catch(() => {});
-    await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-    fs.rmSync(modelDir, { recursive: true, force: true });
-  }
-});
-
 test('offers model setup on first run and keeps journaling available', async () => {
   test.setTimeout(90_000);
   const userDataDir = makeUserDataDir();
@@ -1436,20 +1349,23 @@ test('offers model setup on first run and keeps journaling available', async () 
     LICHEN_MODEL_DIR: modelDir
   }, { dismissModelSetup: false });
   try {
-    const setup = page.getByTestId('model-setup');
-    await expect(setup).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('model-setup-intro')).toContainText(/download/i);
-    await page.getByTestId('model-setup-not-now').click();
-    await expect(setup).toHaveCount(0);
-
-    await page.getByRole('button', { name: /Begin today's entry/ }).click();
+    // First-run lands directly on the blank journal page without blocking setup.
+    await expect(page.getByTestId('model-setup')).toHaveCount(0);
+    await page.getByRole('button', { name: /Start writing/ }).click();
     await page.getByLabel('Entry title').fill('Offline first');
     await page.getByLabel('Journal entry').fill(BODY);
     await expect(page.locator('.page-front .save-state')).toContainText(/Saved at|Saved locally/);
 
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Local companion' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Photo pages' })).toBeVisible();
+    await page.getByRole('button', { name: 'Set up smart features' }).click();
+    const setup = page.getByTestId('model-setup');
+    await expect(setup).toBeVisible();
+    await expect(page.getByTestId('model-setup-intro')).toContainText(/download/i);
+    await page.getByTestId('model-setup-not-now').click();
+    await expect(setup).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    await page.getByRole('tab', { name: 'Smart features' }).click();
+    await page.locator('.settings-disclosure summary').click();
     for (const id of ['companion', 'ocrModel', 'ocrProjector']) {
       await expect(page.getByTestId(`model-asset-${id}`)).toHaveAttribute('data-state', 'missing');
     }
@@ -1475,7 +1391,7 @@ test('downloads the model setup queue and installs verified files', async () => 
   const manifest = [
     {
       id: 'companion',
-      label: 'Companion',
+      label: 'Writing companion',
       file: 'MiniCPM-V-4_7-1B-Q4_K_M.gguf',
       bytes: bodies['/companion'].length,
       sha256: crypto.createHash('sha256').update(bodies['/companion']).digest('hex'),
@@ -1483,7 +1399,7 @@ test('downloads the model setup queue and installs verified files', async () => 
     },
     {
       id: 'ocrModel',
-      label: 'Photo reader',
+      label: 'Photo & handwriting reader',
       file: 'MiniCPM-OCR-1_0-Q4_K_M.gguf',
       bytes: bodies['/ocr'].length,
       sha256: crypto.createHash('sha256').update(bodies['/ocr']).digest('hex'),
@@ -1491,7 +1407,7 @@ test('downloads the model setup queue and installs verified files', async () => 
     },
     {
       id: 'ocrProjector',
-      label: 'Vision projector',
+      label: 'Photo reader visual data',
       file: 'mmproj-model-f16-4x.gguf',
       bytes: bodies['/projector'].length,
       sha256: crypto.createHash('sha256').update(bodies['/projector']).digest('hex'),
@@ -1504,18 +1420,17 @@ test('downloads the model setup queue and installs verified files', async () => 
     LICHEN_MODEL_TEST_MANIFEST: JSON.stringify(manifest)
   }, { dismissModelSetup: false });
   try {
+    await page.getByRole('button', { name: 'Set up smart features' }).click();
     const setup = page.getByTestId('model-setup');
     await expect(setup).toBeVisible({ timeout: 30_000 });
     await expect(setup).toHaveAttribute('data-state', 'setup');
+    await expect(setup).not.toContainText(/GGUF|Hugging Face|OCR/i);
     await page.getByTestId('model-setup-primary').click();
     await expect(setup).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
     expect(fs.readFileSync(path.join(modelDir, manifest[0].file))).toEqual(bodies['/companion']);
     expect(fs.readFileSync(path.join(modelDir, manifest[1].file))).toEqual(bodies['/ocr']);
     expect(fs.readFileSync(path.join(modelDir, manifest[2].file))).toEqual(bodies['/projector']);
 
-    // The optional performance choice is the last step of first-run setup.
-    const processorChoice = page.getByTestId('compute-choice-cpu');
-    await expect(processorChoice).toBeChecked();
     await page.getByTestId('model-setup-primary').click();
     await expect(setup).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -1637,7 +1552,9 @@ test('developer reset clears all data or keeps models with mock entries', async 
     await freshButton.click();
     await expect(page.getByRole('heading', { name: 'Reset the app?' })).toBeVisible();
     await page.getByRole('button', { name: 'Reset everything', exact: true }).click();
-    await expect(page.getByTestId('model-setup')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.getByText('A quiet place to put your day into words.', { exact: false })
+    ).toBeVisible({ timeout: 30_000 });
     for (const asset of manifest) {
       expect(fs.existsSync(path.join(modelDir, asset.file))).toBe(false);
     }

@@ -50,29 +50,29 @@ MiniCPM-OCR Jev scores each crop                               ▼
       └──► still low ──► crop strip shown to writer            └──► stored sentence replaces quote
       │                                                        │
       ▼                                                        ▼
-editable text + "How the companion checked this"  <=2 verified past pages + 1 question
+editable text + "Show check details"     <=2 verified past pages + 1 question
                                                                │
                                                                ▼
                                                   SQLite threads table, export, purge
 ```
 
 - **Self-healing photo intake:** If a passage scores below `0.85` with **MiniCPM-OCR Jev** (served locally on `127.0.0.1` via `llama-server`), the agent repairs contrast/sharpness, retries OCR, and escalates stubborn lines or sketches to **MiniCPM-V 4.7** vision. Anything still doubtful is shown beside its temporary crop so you can fix just that line. All temporary crops are deleted before the dialog returns.
-- **Grounded vault threads:** When you click **Look for threads**, the companion runs read-only SQLite/FTS5 queries, proposes up to two past-entry links, and passes through a deterministic gatekeeper that replaces every quote with the exact sentence stored in SQLite.
-- **Quiet verification trace:** Both workflows tuck a collapsible **How the companion checked this** disclosure below the result so you can inspect Jev scores, retries, local SQLite checks, and hardware backend without cluttering daily writing.
+- **Grounded past echoes:** When you click **Find past echoes** in the page summary, the companion runs read-only SQLite/FTS5 queries, proposes up to two past-entry links, and passes through a deterministic gatekeeper that replaces every quote with the exact sentence stored in SQLite.
+- **Quiet check details:** Both workflows tuck a collapsible **Show check details** disclosure below the result so you can inspect confidence scores, retries, local checks, and hardware backend without cluttering daily writing.
 
 ---
 
 ## Key features
 
 ### Writing & privacy
-- **Daily journal:** One page per local calendar day with auto-save, word/character counts, close-time flush, and single-page deletion.
-- **Privacy page-turn & minimal mode:** Covers the page automatically when the pointer leaves, focus is lost, or you pause (visual cover, toggleable in Settings). Minimal mode hides sidebars and counters; press `Esc` to return.
+- **Daily journal:** One page per local calendar day with auto-save, word counts, close-time flush, and single-page deletion.
+- **Privacy page-turn & focus mode:** Covers the page automatically when you switch apps or move your cursor outside the window (visual cover, toggleable in Settings, plus a one-click privacy lock button). Focus mode hides sidebars and counters; press `Esc` to return.
 - **Instant local search & calendar:** SQLite FTS5 prefix search with highlighted snippets, tag filters, monthly timeline, and a mood-colored calendar.
 
-### Local companion & after-writing overview
+### Local companion & page summary
 - **Streaming reflection:** One open question per request across four lenses (*Gentle*, *Curious*, *Direct*, *In the body*), plus optional carry-forward of yesterday's unanswered question. Reflection answers are saved below the entry without touching the body.
-- **Finish page & Review:** Walks through **Mood** (1–10 leaf scale), **Themes** (emotion, summary, tags, and grounded lines), **Palette** (3 swatches that tint the page), and **Overview** with interactive mood/palette tweaks and **Look for threads**.
-- **Honest provenance:** Fallback readings and local tints are clearly labelled rather than disguised as model output.
+- **Finish page & Review:** Reads your page once and opens a single-screen summary with interactive **Mood** (1–10 leaf scale), **Themes** (feeling, summary, tags, and key lines), **Page colors** (3 swatches that tint the page), and **Past echoes** (**Find past echoes**).
+- **Honest provenance:** Fallback readings and preset colors are clearly labelled rather than disguised as model output.
 
 ### Photo page intake
 - Import PNG, JPEG, or WebP photos of handwritten or printed pages and append reviewed text to any day without overwriting existing writing.
@@ -101,7 +101,7 @@ No GGUF weights ship in the installer. First-run setup downloads the required mo
 | Second-check reader | `MiniCPM-OCR-Jev-Q4_K_M.gguf` | Optional | Loopback passage scoring (`0.0–1.0`) |
 | Second-check support | `mmproj-model-f16.gguf` | Optional | Jev vision projector |
 
-You can choose **Not now** during setup and still write, search, export, and purge offline, or point Settings at a folder of files you already downloaded.
+First-run journaling opens immediately without blocking on downloads. Whenever you are ready for smart features, click **Set up smart features** in the companion rail (or open **Settings → Smart features**) to download the required weights once, or import files you already downloaded.
 
 ---
 
@@ -156,7 +156,7 @@ LICHEN_SELFTEST=1 LICHEN_MODEL_DIR="$PWD/models" release/linux-unpacked/lichen-j
 | Linux | `${XDG_CONFIG_HOME:-~/.config}/Lichen Journal/vault/lichen_journal.sqlite` |
 
 - **Export:** Saves a ZIP containing `README.txt`, `metadata.json` (entries, tags, reflection answers, palettes, provenance, and verified `threads`), and one Markdown file per day under `entries/`.
-- **Purge:** Settings → *Clear all vault data* → type `PURGE` → confirm. Aborts active AI/OCR tasks, drops tables, unlinks WAL/SHM/DB files, and creates a clean vault.
+- **Purge:** Settings → **Backup & data** → *Delete entire journal…* → type `DELETE` → confirm. Aborts active AI/OCR tasks, drops tables, unlinks WAL/SHM/DB files, and creates a clean vault.
 - **Air-gap defense:** Packaged builds enable `host-resolver-rules=MAP * ~NOTFOUND`, cancel non-local session requests (`webRequest.onBeforeRequest`), enforce strict CSP, isolate preload via `contextIsolation: true` + `sandbox: true`, and run `node-llama-cpp` with `build: 'never'` and `skipDownload: true`. The only outbound HTTP path is the user-triggered Hugging Face downloader in the main process.
 - **Honest limits:** The SQLite file is **not encrypted** at rest—rely on OS account security and full-disk encryption. One entry per local calendar day. The 1B companion is a reflective aid, not a therapist or diagnostic tool.
 

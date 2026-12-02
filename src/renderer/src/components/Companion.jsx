@@ -1,7 +1,6 @@
 import React from 'react';
 import { countWords, sanitizeCompanionText } from '../lib/text.js';
 import { DEFAULT_REFLECT_LENS, REFLECT_LENSES, lensById } from '../lib/lenses.js';
-import { backendLabel } from '../lib/compute.js';
 import {
   AlertIcon,
   BookOpenIcon,
@@ -17,9 +16,17 @@ import {
 
 function formatModelBytes(bytes) {
   const value = Number(bytes) || 0;
-  if (value <= 0) return 'Not found';
+  if (value <= 0) return 'Not installed';
   if (value < 1024 * 1024 * 1024) return `${Math.round(value / (1024 * 1024))} MB`;
   return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function deviceModeLabel(backend) {
+  if (!backend || backend === 'cpu') return 'This computer';
+  if (backend === 'gpu' || backend === 'metal' || backend === 'cuda' || backend === 'vulkan') {
+    return 'Graphics chip';
+  }
+  return 'This computer';
 }
 
 function companionView(status, busy) {
@@ -35,14 +42,14 @@ function companionView(status, busy) {
   if (status.state === 'missing') {
     return {
       tone: 'is-warning',
-      label: 'Offline',
-      copy: 'The companion isn’t installed yet.'
+      label: 'Not set up',
+      copy: 'Smart features aren’t installed yet.'
     };
   }
   if (status.state === 'error') {
     return {
       tone: 'is-error',
-      label: 'Offline',
+      label: 'Unavailable',
       copy: status.error?.message || 'The companion could not start.'
     };
   }
@@ -52,16 +59,16 @@ function companionView(status, busy) {
   if (status.state === 'ready') {
     return {
       tone: 'is-ready',
-      label: 'Online',
+      label: 'Ready',
       copy: status.computeFallback
-        ? 'Ready. Your video card couldn’t be used, so it’s using the standard setting.'
+        ? 'Ready. Using the standard computer setting.'
         : 'Ready on this device.'
     };
   }
   if (status.modelPresent) {
-    return { tone: 'is-ready', label: 'Online', copy: 'Starts when you ask for a reflection.' };
+    return { tone: 'is-ready', label: 'Ready', copy: 'Starts when you ask a question.' };
   }
-  return { label: 'Checking', copy: 'Looking for the companion…' };
+  return { label: 'Checking', copy: 'Checking smart features…' };
 }
 
 function CompanionStatus({ status, busy }) {
@@ -86,19 +93,15 @@ function CompanionStatus({ status, busy }) {
           <p className="companion-tooltip-copy">{view.copy}</p>
           <dl className="companion-tooltip-rows">
             <div>
-              <dt>Runs on</dt>
-              <dd>{backendLabel(status.backend)}</dd>
+              <dt>Running on</dt>
+              <dd>{deviceModeLabel(status.backend)}</dd>
             </div>
             <div>
-              <dt>Threads</dt>
-              <dd>{status.threads || 1}</dd>
-            </div>
-            <div>
-              <dt>Model</dt>
-              <dd>{status.modelPresent ? formatModelBytes(status.modelBytes) : 'Not found'}</dd>
+              <dt>Size</dt>
+              <dd>{status.modelPresent ? formatModelBytes(status.modelBytes) : 'Not installed'}</dd>
             </div>
           </dl>
-          <p className="companion-tooltip-note">Runs entirely on this device. Never uploaded.</p>
+          <p className="companion-tooltip-note">Runs privately on this computer. Never uploaded.</p>
         </div>
       </span>
       {view.progress !== undefined ? (
@@ -173,13 +176,13 @@ export default function Companion({
           <div>
             <p>
               {status.state === 'missing'
-                ? 'The companion isn’t installed yet. You can still journal offline.'
+                ? 'Smart features aren’t set up yet. You can still write, search, and back up anytime.'
                 : status.error?.message || 'The companion could not start.'}
             </p>
             <div className="alert-actions">
               {status.state === 'missing' ? (
                 <button type="button" className="text-button" onClick={onDownloadModel}>
-                  Set up the companion
+                  Set up smart features
                 </button>
               ) : (
                 <button type="button" className="text-button" onClick={onReloadModel} disabled={Boolean(busy)}>
@@ -187,7 +190,7 @@ export default function Companion({
                 </button>
               )}
               <button type="button" className="text-button" onClick={onOpenSettings}>
-                Vault settings
+                Settings
               </button>
             </div>
           </div>
@@ -216,18 +219,6 @@ export default function Companion({
             <QuoteIcon size={13} />
             {activeLens.questionLabel}
           </span>
-          {reflection && !streaming ? (
-            <button
-              type="button"
-              className="text-button"
-              onClick={onReflect}
-              disabled={disabled}
-              title={`Ask again with a ${activeLens.label.toLowerCase()} angle`}
-            >
-              <RefreshIcon size={12} />
-              Ask again
-            </button>
-          ) : null}
         </div>
 
         {streaming ? (
@@ -236,47 +227,60 @@ export default function Companion({
             {streamingText ? (
               streamingText
             ) : (
-              <span className="reflection-placeholder">Listening for a question…</span>
+              <span className="reflection-placeholder">Thinking of a question…</span>
             )}
           </div>
         ) : reflection ? (
           <blockquote className="reflection-quote">{reflection}</blockquote>
         ) : (
           <p className="reflection-placeholder">
-            When you&apos;re ready, the companion can offer one small question to sit with.
+            When you&apos;re ready, your companion can offer one thoughtful question about this page.
           </p>
         )}
 
         <div className="reflection-actions">
-          <button
-            type="button"
-            className="button button-primary button-small"
-            onClick={onReflect}
-            disabled={disabled}
-          >
-            {streaming ? <span className="tiny-spinner" /> : <SparkleIcon size={14} />}
-            {streaming ? 'Reflecting…' : reflection ? 'Ask for a question' : 'Reflect with companion'}
-          </button>
           {reflection && !streaming ? (
+            <>
+              <button
+                type="button"
+                className="button button-primary button-small"
+                onClick={() => onAnswer && onAnswer()}
+              >
+                <FeatherIcon size={13} />
+                {savedAnswer ? 'Edit answer' : 'Write an answer'}
+              </button>
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={onReflect}
+                disabled={disabled}
+                title={`Ask another question with a ${activeLens.label.toLowerCase()} angle`}
+              >
+                <RefreshIcon size={13} />
+                Try another question
+              </button>
+            </>
+          ) : (
             <button
               type="button"
-              className="button button-quiet button-small"
-              onClick={() => onAnswer && onAnswer()}
+              className="button button-primary button-small"
+              onClick={onReflect}
+              disabled={disabled}
             >
-              <FeatherIcon size={13} />
-              {savedAnswer ? 'Edit answer' : 'Write an answer'}
+              {streaming ? <span className="tiny-spinner" /> : <SparkleIcon size={14} />}
+              {streaming ? 'Thinking…' : 'Ask a question'}
             </button>
-          ) : null}
+          )}
           {streaming ? (
             <button type="button" className="button button-quiet button-small" onClick={onCancel}>
               <XIcon size={13} />
               Cancel
             </button>
-          ) : (
+          ) : !reflection ? (
             <span className="shortcut-hint companion-shortcut">{'⌘ / Ctrl'} ↵</span>
-          )}
+          ) : null}
         </div>
-        {!hasText ? <p className="section-hint">Write a few words to wake this gently.</p> : null}
+        {!hasText ? <p className="section-hint">Write a little on your page first.</p> : null}
       </section>
     </section>
   );

@@ -91,6 +91,7 @@ async function main() {
     await page.waitForSelector('.app-header', { timeout: 45_000 });
     await page.setViewportSize(VIEWPORT);
 
+    await page.getByRole('button', { name: 'Set up smart features' }).click();
     const setup = page.getByTestId('model-setup');
     await setup.waitFor({ state: 'visible', timeout: 20_000 });
     await settle(page);
@@ -134,8 +135,8 @@ async function main() {
     await capture(page, 'lichen-dark.png');
 
     await page.getByRole('button', { name: 'Back to page' }).first().click();
-    await page.getByRole('button', { name: 'Open vault settings' }).click();
-    await page.getByRole('heading', { name: 'Vault settings' }).waitFor({
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    await page.getByRole('heading', { name: 'Settings' }).waitFor({
       state: 'visible'
     });
     await settle(page);
@@ -144,7 +145,7 @@ async function main() {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Add a page from a photo' }).click();
     await page
-      .getByRole('heading', { name: 'Bring a page into the journal' })
+      .getByRole('heading', { name: 'Add a handwritten or printed page' })
       .waitFor({ state: 'visible' });
     await settle(page);
     await capture(page, 'lichen-photo-import.png');

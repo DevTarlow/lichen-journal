@@ -152,7 +152,7 @@ export default function ReflectionAnswerModal({
           />
           <div className="reflection-answer-meta" id="reflection-answer-hint">
             <span>{value.length.toLocaleString()} characters</span>
-            <span>Saved only in your local vault.</span>
+            <span>Saved privately on this computer.</span>
           </div>
 
           {error ? (

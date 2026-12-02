@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { formatLongDate, formatTime, isToday, todayISO } from '../lib/dates.js';
+import { formatLongDate, formatTime, isToday } from '../lib/dates.js';
 import { ambientColors, paletteForEntry } from '../lib/palettes.js';
 import { ritualProgress } from '../lib/ritual.js';
 import { countWords } from '../lib/text.js';
@@ -17,7 +17,7 @@ import {
 } from './Icons.jsx';
 
 const TAGLINE =
-  'Everything you write stays on your device. No subscriptions.';
+  'Everything stays on this computer. Write freely—no accounts, no cloud, no subscriptions.';
 
 const LEAVE_COVER_MS = 450;
 const IDLE_COVER_MS = 4000;
@@ -108,7 +108,7 @@ export default function Editor({
 }) {
   const [covered, setCovered] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const pointerInsideRef = useRef(false);
+  const pointerInsideRef = useRef(true);
   const focusInsideRef = useRef(false);
   const lastActivityRef = useRef(Date.now());
   const coverTimerRef = useRef(null);
@@ -116,7 +116,6 @@ export default function Editor({
   const hoverCapableRef = useRef(true);
 
   const words = countWords(draft.body);
-  const characters = draft.body.length;
   const palette = paletteForEntry(entry);
   const ambient = ambientColors(entry, accentColor);
   const hasAccent = Boolean(accentColor || (entry && entry.palette));
@@ -173,13 +172,36 @@ export default function Editor({
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') coverNow();
     };
+    // Only treat leaving the app window (not moving to the sidebar or companion)
+    // as stepping away from the page.
+    const handleDocumentEnter = () => {
+      pointerInsideRef.current = true;
+      lastActivityRef.current = Date.now();
+    };
+    const handleDocumentLeave = () => {
+      pointerInsideRef.current = false;
+      if (!hoverCapableRef.current) {
+        if (focusInsideRef.current) scheduleIdleCover();
+        return;
+      }
+      if (focusInsideRef.current) {
+        scheduleIdleCover();
+      } else {
+        scheduleLeaveCover();
+      }
+    };
+    const root = document.documentElement;
     window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('visibilitychange', handleVisibility);
+    root.addEventListener('mouseenter', handleDocumentEnter);
+    root.addEventListener('mouseleave', handleDocumentLeave);
     return () => {
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
+      root.removeEventListener('mouseenter', handleDocumentEnter);
+      root.removeEventListener('mouseleave', handleDocumentLeave);
     };
-  }, [coverNow]);
+  }, [coverNow, scheduleIdleCover, scheduleLeaveCover]);
 
   useEffect(() => {
     reveal();
@@ -203,25 +225,13 @@ export default function Editor({
   const handlePointerEnter = useCallback(() => {
     pointerInsideRef.current = true;
     lastActivityRef.current = Date.now();
-    reveal();
-  }, [reveal]);
-
-  const handlePointerMove = useCallback(() => {
     if (covered) reveal();
   }, [covered, reveal]);
 
-  const handlePointerLeave = useCallback(() => {
-    pointerInsideRef.current = false;
-    if (!hoverCapableRef.current) {
-      if (focusInsideRef.current) scheduleIdleCover();
-      return;
-    }
-    if (focusInsideRef.current) {
-      scheduleIdleCover();
-    } else {
-      scheduleLeaveCover();
-    }
-  }, [scheduleIdleCover, scheduleLeaveCover]);
+  const handlePointerMove = useCallback(() => {
+    pointerInsideRef.current = true;
+    if (covered) reveal();
+  }, [covered, reveal]);
 
   const handlePointerDown = useCallback(() => {
     if (covered) reveal();
@@ -291,7 +301,6 @@ export default function Editor({
     <main
       className="editor-pane"
       onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
       onPointerMove={handlePointerMove}
       onPointerDown={handlePointerDown}
       onFocus={handleFocus}
@@ -309,14 +318,14 @@ export default function Editor({
                     <LichenMark size={48} />
                   </div>
                   <div className="first-run-copy">
-                    <p className="eyebrow">A private place to begin</p>
-                    <h2>A quiet place to notice what&apos;s alive in you.</h2>
+                    <p className="eyebrow">Welcome</p>
+                    <h2>A quiet place to put your day into words.</h2>
                     <p>{TAGLINE}</p>
                   </div>
                   <div className="first-run-actions">
                     <button type="button" className="button button-primary" onClick={onBeginWriting}>
                       <FeatherIcon size={16} />
-                      Begin today&apos;s entry
+                      Start writing
                     </button>
                     <button
                       type="button"
@@ -324,7 +333,7 @@ export default function Editor({
                       onClick={onImportPhoto}
                     >
                       <PhotoIcon size={16} />
-                      Start from a photo
+                      Import from a photo
                     </button>
                   </div>
                 </section>
@@ -339,7 +348,20 @@ export default function Editor({
                   <h2>{formatLongDate(selectedDate)}</h2>
                 </div>
                 <div className="editor-head-right">
-                  <SaveIndicator state={saveState} lastSavedAt={lastSavedAt} onRetry={onRetrySave} />
+                  <div className="editor-head-status">
+                    <SaveIndicator state={saveState} lastSavedAt={lastSavedAt} onRetry={onRetrySave} />
+                    {pageTurn ? (
+                      <button
+                        type="button"
+                        className="icon-button icon-button-small cover-page-button"
+                        onClick={coverNow}
+                        aria-label="Cover this page for privacy"
+                        title="Cover this page for privacy"
+                      >
+                        <LockIcon size={13} />
+                      </button>
+                    ) : null}
+                  </div>
                   <span className="shortcut-hint" title="Save now">
                     {shortcutLabel} S
                   </span>
@@ -370,7 +392,7 @@ export default function Editor({
                     onReflect();
                   }
                 }}
-                placeholder="What's alive for you right now?"
+                placeholder="What's on your mind today?"
                 aria-label="Journal entry"
                 spellCheck="true"
               />
@@ -387,24 +409,16 @@ export default function Editor({
                       type="button"
                       className="button button-quiet button-small delete-page"
                       onClick={onDeletePage}
-                      title="Delete this page from your local vault"
+                      title="Delete this page from your journal"
                     >
                       <TrashIcon size={14} />
                       Delete page
                     </button>
                   ) : null}
                   <div className="editor-counts" aria-live="polite">
-                    <span>{words.toLocaleString()} words</span>
-                    <span className="dot-separator" aria-hidden="true">
-                      ·
+                    <span>
+                      {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
                     </span>
-                    <span>{characters.toLocaleString()} characters</span>
-                    {selectedDate === todayISO() ? (
-                      <span className="local-mark">
-                        <span className="live-dot" aria-hidden="true" />
-                        local draft
-                      </span>
-                    ) : null}
                   </div>
                 </div>
                 <div className="editor-foot-actions">
@@ -447,7 +461,7 @@ export default function Editor({
             </div>
           </div>
 
-          <div className="page-face page-back" aria-hidden="true">
+          <div className="page-face page-back" aria-hidden="true" onClick={reveal}>
             <div className="editor-card editor-card-back">
               <div className="page-back-top">
                 <p className="eyebrow">
@@ -461,7 +475,7 @@ export default function Editor({
                 <p className="page-back-date">{formatLongDate(selectedDate)}</p>
                 <p className="page-back-quote">“This page is resting.”</p>
                 <p className="page-back-hint">
-                  Move your pointer here, or focus the page, to turn it back.
+                  Click or return to the page to keep writing.
                 </p>
               </div>
 

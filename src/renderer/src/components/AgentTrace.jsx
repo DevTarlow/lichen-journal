@@ -7,7 +7,7 @@ import React from 'react';
 export default function AgentTrace({
   steps = [],
   note = '',
-  summary = 'How the companion checked this',
+  summary = 'Show check details',
   testId = 'agent-trace-toggle'
 }) {
   const items = (steps || []).filter((step) => step && step.label);

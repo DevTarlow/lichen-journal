@@ -108,8 +108,8 @@ export default function DeletePageModal({ open, date, title, onConfirm, onClose 
         <div className="modal-body delete-modal-body">
           <p className="delete-page-name">{String(title || '').trim() || 'Untitled page'}</p>
           <p className="delete-page-copy">
-            This removes the entry, its tags, palette, and saved reflections from your local
-            vault. This cannot be undone.
+            This removes the entry, its tags, colors, and saved reflections from this computer. This
+            cannot be undone.
           </p>
           {error ? (
             <p className="reflection-answer-error" role="alert">

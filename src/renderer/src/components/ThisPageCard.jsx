@@ -20,7 +20,8 @@ export default function ThisPageCard({
   activeTags = [],
   onToggleTag,
   onSetMood,
-  onReadAgain
+  onReadAgain,
+  onOpenOverview
 }) {
   if (!entry) return null;
 
@@ -31,6 +32,8 @@ export default function ThisPageCard({
   const anchors = Array.isArray(entry.anchors) ? entry.anchors.filter(Boolean).slice(0, 3) : [];
   const unread = entry.metadataSource === 'fallback';
   const localTint = entry.paletteSource === 'fallback';
+  const echoCount =
+    entry.threads && Array.isArray(entry.threads.links) ? entry.threads.links.length : 0;
 
   const adjustMood = (delta) => {
     if (mood === null || typeof onSetMood !== 'function') return;
@@ -63,9 +66,9 @@ export default function ThisPageCard({
               {localTint ? (
                 <span
                   className="page-vibe-note"
-                  title="This tint was chosen locally, not by the companion."
+                  title="Default colors used because the companion wasn't available."
                 >
-                  {' '}· local tint
+                  {' '}· preset colors
                 </span>
               ) : null}
             </span>
@@ -78,7 +81,19 @@ export default function ThisPageCard({
       <div className="page-row">
         <span className="page-key">Mood</span>
         {mood === null ? (
-          <span className="page-empty">Not read yet.</span>
+          <span className="page-mood-unset">
+            <span className="page-empty">Not set</span>
+            {typeof onSetMood === 'function' ? (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => onSetMood(5)}
+                title="Set a mood score for this page"
+              >
+                Set mood
+              </button>
+            ) : null}
+          </span>
         ) : (
           <span className="mood-stepper">
             <button
@@ -122,7 +137,7 @@ export default function ThisPageCard({
               <span
                 key={`${index}-${anchor.slice(0, 16)}`}
                 className="page-anchor"
-                title="A line that shaped this reading."
+                title="A line that stood out."
               >
                 {`“${anchor}”`}
               </span>
@@ -179,6 +194,22 @@ export default function ThisPageCard({
           </span>
         )}
       </div>
+
+      {typeof onOpenOverview === 'function' && String(draftBody || entry.body || '').trim() ? (
+        <div className="page-row page-row-echoes">
+          <span className="page-key">Echoes</span>
+          <button
+            type="button"
+            className="text-button"
+            disabled={Boolean(busy)}
+            onClick={onOpenOverview}
+          >
+            {echoCount > 0
+              ? `${echoCount} past ${echoCount === 1 ? 'entry' : 'entries'} linked`
+              : 'Find past echoes'}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

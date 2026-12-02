@@ -26,20 +26,45 @@ function plural(count, one, many) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+const ATTEMPT_LABELS = {
+  original: 'first read',
+  levels: 'adjusted lighting',
+  'levels-sharpen': 'sharpened text',
+  upscale: 'zoomed in',
+  vision: 'extra clarity check'
+};
+
+const STAGE_LABELS = {
+  'Read the page': 'Read the page',
+  'Checked each passage': 'Checked each section',
+  'Repaired doubtful lines': 'Re-checked faint lines',
+  'Checked the rest structurally': 'Used quick layout check for the rest'
+};
+
+function formatTraceDetail(detail) {
+  if (!detail) return '';
+  return String(detail)
+    .replace(/\bsecond-check reader\b/gi, 'extra accuracy check')
+    .replace(/\bstructural check\b/gi, 'quick layout check')
+    .replace(/\bno verification reader installed\b/gi, 'extra accuracy check not installed')
+    .replace(/\bpassages\b/gi, 'sections')
+    .replace(/\bpassage\b/gi, 'section');
+}
+
 function summaryLine(summary) {
   if (!summary || !summary.total) return '';
-  const parts = [`Verified ${summary.verified}/${plural(summary.total, 'passage', 'passages')}`];
+  const parts = [`${summary.verified} of ${plural(summary.total, 'section', 'sections')} read clearly`];
   if (summary.repaired) {
-    parts.push(`Auto-repaired ${plural(summary.repaired, 'doubtful line', 'doubtful lines')}`);
+    parts.push(`${summary.repaired} fixed automatically`);
   }
   if (summary.visualNotes) {
-    parts.push(`${plural(summary.visualNotes, 'sketch', 'sketches')} noted`);
+    parts.push(`${plural(summary.visualNotes, 'sketch', 'sketches')} described`);
   }
   if (summary.needsReview) {
     parts.push(
       summary.needsReview === 1
-        ? '1 line needs your eyes'
-        : `${summary.needsReview} lines need your eyes`
+        ? '1 line to double-check'
+        : `${summary.needsReview} lines to double-check`
     );
   }
   return parts.join(' · ');
@@ -50,7 +75,8 @@ export default function PhotoImportModal({
   defaultDate,
   onClose,
   onAdd,
-  onOpenSettings
+  onOpenSettings,
+  onOpenModelSetup
 }) {
   const dialogRef = useRef(null);
   const chooseRef = useRef(null);
@@ -221,38 +247,40 @@ export default function PhotoImportModal({
   }, [agent]);
   const traceSteps = useMemo(() => {
     const stages = agent?.trace?.stages || [];
-    const steps = stages.map((stage) => ({ label: stage.label, detail: stage.detail }));
+    const steps = stages.map((stage) => ({
+      label: STAGE_LABELS[stage.label] || stage.label,
+      detail: formatTraceDetail(stage.detail)
+    }));
     const traceRegions = Array.isArray(agent?.trace?.regions) ? agent.trace.regions : [];
     for (const region of traceRegions) {
       const attempts = Array.isArray(region.attempts) ? region.attempts : [];
       const scores = attempts
         .filter((attempt) => Number.isFinite(attempt.score))
         .map((attempt) => {
-          const val = attempt.score.toFixed(2);
-          return attempt.label && attempt.label !== 'original'
-            ? `${val} (${attempt.label})`
-            : val;
+          const pct = `${Math.round(attempt.score * 100)}%`;
+          const label = ATTEMPT_LABELS[attempt.label] || attempt.label;
+          return label && attempt.label !== 'original' ? `${pct} (${label})` : pct;
         });
       const statusLabel =
         region.status === 'healed'
-          ? 'repaired'
+          ? 'fixed automatically'
           : region.status === 'visual'
-            ? 'sketch noted'
+            ? 'sketch described'
             : region.status === 'needs-review'
-              ? 'needs review'
-              : 'verified';
+              ? 'double-check'
+              : 'clear';
       const detailParts = [];
       if (scores.length) detailParts.push(scores.join(' → '));
       detailParts.push(statusLabel);
       steps.push({
-        label: `Passage ${Number(region.index) + 1}`,
+        label: `Section ${Number(region.index) + 1}`,
         detail: detailParts.join(' · ')
       });
     }
     if (agent?.trace?.backend) {
       steps.push({
-        label: 'On this device',
-        detail: agent.trace.backend === 'gpu' ? 'Video card' : 'Processor'
+        label: 'Read using',
+        detail: agent.trace.backend === 'gpu' ? 'Graphics chip' : 'This computer'
       });
     }
     return steps;
@@ -309,8 +337,10 @@ export default function PhotoImportModal({
     } catch (err) {
       if (err.code !== 'OCR_CANCELLED') {
         setError(err.message || 'The photo could not be read.');
+        setPhase('error');
+      } else {
+        setPhase('pick');
       }
-      setPhase('review');
     } finally {
       setProgress(null);
       if (activeRequestRef.current === id) activeRequestRef.current = null;
@@ -407,9 +437,9 @@ export default function PhotoImportModal({
           <div>
             <p className="eyebrow">
               <PhotoIcon size={12} />
-              Page from a photo
+              Import from a photo
             </p>
-            <h2 id="photo-import-title">Bring a page into the journal</h2>
+            <h2 id="photo-import-title">Add a handwritten or printed page</h2>
           </div>
           <button
             type="button"
@@ -424,8 +454,8 @@ export default function PhotoImportModal({
 
         <div className="modal-body photo-modal-body">
           <p className="settings-copy photo-intro">
-            Choose a photo of a handwritten or printed page. The photo reader reads
-            it on this device. The photo itself is never uploaded or saved.
+            Choose a photo of a journal page. It is read privately on this computer—the photo itself
+            is never uploaded or saved.
           </p>
 
           <div className="photo-date-row">
@@ -490,37 +520,47 @@ export default function PhotoImportModal({
                   <AlertIcon size={16} />
                   <div>
                     <p>
-                      The photo reader isn’t installed yet. You can still type the
-                      page yourself, or set it up in Settings.
+                      The photo reader isn&apos;t set up yet. Download it once to turn photos of
+                      handwritten or printed pages into text.
                     </p>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={onOpenSettings}
-                    >
-                      Vault settings
-                    </button>
+                    <div className="alert-actions">
+                      {typeof onOpenModelSetup === 'function' ? (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={onOpenModelSetup}
+                        >
+                          Set up photo reader
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={onOpenSettings}
+                      >
+                        Settings
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : null}
 
               <p className="photo-privacy-note">
                 <LockIcon size={12} />
-                Read on this device. The photo is deleted from memory when you close
+                Read privately on this computer. The photo is removed from memory when you close
                 this window.
               </p>
             </div>
           </div>
 
-          {review || text || !ocrReady ? (
+          {review || Boolean(text) ? (
             <div className="photo-review">
               <div className="photo-review-head">
                 <label htmlFor="photo-page-text">
                   {review ? 'Check the words before saving' : 'Page text'}
                 </label>
                 <span>
-                  {words.toLocaleString()} {words === 1 ? 'word' : 'words'} ·{' '}
-                  {text.length.toLocaleString()} characters
+                  {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
                 </span>
               </div>
               {fallbackNote ? (
@@ -537,8 +577,8 @@ export default function PhotoImportModal({
                 <div className="ocr-review-list" data-testid="ocr-review-list">
                   <p className="ocr-review-heading">
                     {reviewRegions.length === 1
-                      ? 'One line needs your eyes'
-                      : 'A few lines need your eyes'}
+                      ? 'One line to double-check'
+                      : 'A few lines to double-check'}
                   </p>
                   {reviewRegions.map((region) => (
                     <button
@@ -553,7 +593,7 @@ export default function PhotoImportModal({
                           className="ocr-review-crop"
                           data-testid="ocr-review-crop"
                           src={region.cropDataUrl}
-                          alt={`Crop of passage ${region.index + 1}`}
+                          alt={`Photo snippet for line ${region.index + 1}`}
                         />
                       ) : (
                         <span className="ocr-review-crop is-missing" aria-hidden="true" />
@@ -567,8 +607,8 @@ export default function PhotoImportModal({
                         </span>
                         <span className="ocr-review-confidence">
                           {Number.isFinite(region.confidence)
-                            ? `${Math.round(region.confidence * 100)}% confident · click to select the words`
-                            : 'not checked · click to select the words'}
+                            ? `${Math.round(region.confidence * 100)}% sure · click to jump to this line`
+                            : 'click to jump to this line'}
                         </span>
                       </span>
                     </button>
@@ -627,12 +667,12 @@ export default function PhotoImportModal({
                   steps={traceSteps}
                   note={
                     agent.trace?.judge === 'jev'
-                      ? 'Checked against the photo by the second-check reader. Every quote above is from your page.'
+                      ? 'Checked against the photo by the extra accuracy checker. Every quote above is from your page.'
                       : agent.trace?.judge === 'structural'
-                        ? 'Checked structurally, without the second-check reader. The doubted lines are marked for you.'
+                        ? 'Checked by layout without the extra accuracy checker. Uncertain lines are marked above.'
                         : ''
                   }
-                  summary="How the companion checked this"
+                  summary="Show check details"
                 />
               ) : null}
             </div>
@@ -642,23 +682,34 @@ export default function PhotoImportModal({
             <div className="photo-reading" aria-live="polite">
               <span className="tiny-spinner" />
               <div>
-                <strong>{progress?.message || 'Reading the page on this device…'}</strong>
+                <strong>{progress?.message || 'Reading the page on this computer…'}</strong>
                 <span>
                   {progress?.regionsTotal
-                    ? `${Math.min(progress.regionIndex || 0, progress.regionsTotal)} of ${progress.regionsTotal} passages. `
+                    ? `${Math.min(progress.regionIndex || 0, progress.regionsTotal)} of ${progress.regionsTotal} sections. `
                     : ''}
                   {elapsed > 0 ? `${elapsed}s elapsed. ` : ''}
-                  The first read takes a little longer while the model wakes.
+                  The first read takes a little longer while the reader starts up.
                 </span>
               </div>
             </div>
           ) : null}
 
           {error ? (
-            <p className="reflection-answer-error" role="alert">
+            <div className="reflection-answer-error" role="alert">
               <AlertIcon size={14} />
-              {error}
-            </p>
+              <div>
+                <span>{error}</span>
+                {phase === 'error' ? (
+                  <button
+                    type="button"
+                    className="text-button photo-type-fallback"
+                    onClick={() => setPhase('review')}
+                  >
+                    Type it myself instead
+                  </button>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </div>
 
@@ -680,6 +731,16 @@ export default function PhotoImportModal({
               <button type="button" className="button button-quiet" onClick={cancelRead}>
                 <XIcon size={14} />
                 Stop reading
+              </button>
+            ) : phase === 'error' ? (
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={readPhoto}
+                disabled={!token || !ocrReady || saving}
+              >
+                <PhotoIcon size={14} />
+                Try reading again
               </button>
             ) : (
               <button

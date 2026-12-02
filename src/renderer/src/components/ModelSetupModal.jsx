@@ -1,47 +1,65 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import ModelAssetList from './ModelAssetList.jsx';
-import { AlertIcon, CheckIcon, LockIcon, XIcon } from './Icons.jsx';
+import { AlertIcon, CheckIcon, CpuIcon, LockIcon, PhotoIcon, XIcon } from './Icons.jsx';
 
 function formatBytes(bytes) {
   const value = Number(bytes) || 0;
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(0)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function groupState(parts) {
+  if (!parts.length) return 'missing';
+  if (parts.every((part) => part.state === 'ready')) return 'ready';
+  if (parts.some((part) => part.state === 'downloading')) return 'downloading';
+  if (parts.some((part) => part.state === 'verifying')) return 'verifying';
+  if (parts.some((part) => part.state === 'installing')) return 'installing';
+  if (parts.some((part) => part.state === 'error')) return 'error';
+  if (parts.some((part) => part.state === 'invalid')) return 'invalid';
+  if (parts.some((part) => part.state === 'paused')) return 'paused';
+  return 'missing';
+}
+
+function groupStateLabel(state) {
+  switch (state) {
+    case 'ready':
+      return 'Installed';
+    case 'downloading':
+      return 'Downloading';
+    case 'verifying':
+      return 'Checking';
+    case 'installing':
+      return 'Finishing';
+    case 'paused':
+      return 'Paused';
+    case 'invalid':
+      return 'Needs a fresh copy';
+    case 'error':
+      return 'Download failed';
+    default:
+      return 'Not installed';
+  }
 }
 
 export default function ModelSetupModal({
   open,
   status,
-  compute,
-  computeBusy = false,
-  onUseCpu,
-  onTestGpu,
   onClose,
   onDownloadAll,
   onDownload,
   onCancel,
-  onImportFolder,
-  onImportFile
+  onImportFolder
 }) {
   const dialogRef = useRef(null);
   const primaryRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const closeRef = useRef(null);
   const [actionError, setActionError] = useState('');
-  const [computeChoice, setComputeChoice] = useState(null);
 
   const allReady = Boolean(status?.allReady);
   const modelBusy = Boolean(status?.busy || status?.downloading);
-  const busy = modelBusy || computeBusy;
-  const needsComputeChoice =
-    allReady && Boolean(compute?.canChooseGpu) && !compute?.choiceMade;
-  const accelNoun = compute?.noun === 'graphics chip' ? 'graphics chip' : 'video card';
   onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!needsComputeChoice) return;
-    setComputeChoice((current) => current ?? (compute?.mode === 'gpu' ? 'gpu' : 'cpu'));
-  }, [needsComputeChoice, compute?.mode]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -59,7 +77,7 @@ export default function ModelSetupModal({
       if (event.key !== 'Tab' || !dialogRef.current) return;
       const focusables = Array.from(
         dialogRef.current.querySelectorAll(
-          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select, [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select, summary, [tabindex]:not([tabindex="-1"])'
         )
       ).filter((element) => element.offsetParent !== null);
       if (!focusables.length) return;
@@ -89,13 +107,12 @@ export default function ModelSetupModal({
     try {
       return await operation();
     } catch (error) {
-      setActionError(error.message || 'The model files could not be prepared.');
+      setActionError(error.message || 'The smart features could not be downloaded.');
       return null;
     }
   }, []);
 
   const close = useCallback(async () => {
-    if (computeBusy) return;
     if (modelBusy && onCancel) {
       try {
         await onCancel();
@@ -103,24 +120,22 @@ export default function ModelSetupModal({
         // Closing must not be blocked by a cancellation failure.
       }
     }
-    if (allReady && compute?.canChooseGpu && !compute?.choiceMade && onUseCpu) {
-      const result = await onUseCpu().catch(() => null);
-      if (result && result.ok === false) {
-        setActionError(result.message || 'The performance setting could not be saved.');
-        return;
-      }
-    }
     onCloseRef.current();
-  }, [
-    allReady,
-    compute?.canChooseGpu,
-    compute?.choiceMade,
-    computeBusy,
-    modelBusy,
-    onCancel,
-    onUseCpu
-  ]);
+  }, [modelBusy, onCancel]);
   closeRef.current = close;
+
+  const downloadGroup = useCallback(
+    async (assetIds) => {
+      await run(async () => {
+        for (const id of assetIds) {
+          const asset = status?.assets?.[id];
+          if (asset && asset.state === 'ready') continue;
+          await onDownload(id);
+        }
+      });
+    },
+    [onDownload, run, status?.assets]
+  );
 
   const handlePrimary = useCallback(async () => {
     setActionError('');
@@ -128,57 +143,39 @@ export default function ModelSetupModal({
       await run(() => onDownloadAll());
       return;
     }
-    if (needsComputeChoice) {
-      if (computeChoice === 'gpu') {
-        const result = onTestGpu
-          ? await onTestGpu().catch((error) => ({ ok: false, message: error.message }))
-          : { ok: false, message: 'The video card check is unavailable.' };
-        if (!result || result.ok !== true) {
-          if (!result?.status) {
-            setActionError(result?.message || 'The video card could not be used.');
-          }
-        }
-        return;
-      }
-      const result = onUseCpu ? await onUseCpu().catch(() => null) : null;
-      if (result && result.ok === false) {
-        setActionError(result.message || 'The performance setting could not be saved.');
-        return;
-      }
-      onCloseRef.current();
-      return;
-    }
     onCloseRef.current();
-  }, [
-    allReady,
-    computeChoice,
-    needsComputeChoice,
-    onDownloadAll,
-    onTestGpu,
-    onUseCpu,
-    run
-  ]);
+  }, [allReady, onDownloadAll, run]);
 
   if (!open) return null;
 
-  // First-run setup covers only the required assets. The optional
-  // second-check and page-vision files are added later from Settings.
-  const assets = status?.assets
-    ? Object.values(status.assets).filter((asset) => !asset.optional)
-    : [];
-  const missing = assets.filter((asset) => asset.state !== 'ready');
+  const assetsMap = status?.assets || {};
+  const requiredAssets = Object.values(assetsMap).filter((asset) => !asset.optional);
+  const missing = requiredAssets.filter((asset) => asset.state !== 'ready');
   const progress = Math.max(0, Math.min(100, Number(status?.progress) || 0));
+  const totalBytes = Number(status?.totalBytes) || 0;
+
+  const featureGroups = [
+    {
+      id: 'companion-group',
+      title: 'Writing companion',
+      description: 'Offers reflection questions, mood & theme summaries, colors, and past echoes.',
+      icon: CpuIcon,
+      parts: [assetsMap.companion].filter(Boolean)
+    },
+    {
+      id: 'photo-group',
+      title: 'Photo & handwriting reader',
+      description: 'Reads handwritten or printed journal pages from photos.',
+      icon: PhotoIcon,
+      parts: [assetsMap.ocrModel, assetsMap.ocrProjector].filter(Boolean)
+    }
+  ].filter((group) => group.parts.length > 0);
+
   const primaryLabel = !allReady
     ? modelBusy
       ? 'Downloading…'
-      : 'Download the extras'
-    : computeBusy
-      ? 'Checking…'
-      : needsComputeChoice
-        ? 'Continue'
-        : compute?.choiceMade && compute.mode === 'cpu' && compute.lastError
-          ? 'Continue with the standard setting'
-          : 'Done';
+      : `Download features (${formatBytes(totalBytes)})`
+    : 'Start journaling';
 
   return (
     <div
@@ -198,9 +195,9 @@ export default function ModelSetupModal({
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">One-time setup</p>
+            <p className="eyebrow">One-time download</p>
             <h2 id="model-setup-title" data-testid="model-setup-title">
-              {allReady ? "You're all set." : 'Set up the extras'}
+              {allReady ? 'You’re all set.' : 'Turn on smart features'}
             </h2>
           </div>
           <button
@@ -209,7 +206,6 @@ export default function ModelSetupModal({
             onClick={close}
             aria-label="Close setup"
             data-testid="model-setup-close"
-            disabled={computeBusy}
           >
             <XIcon size={18} />
           </button>
@@ -218,97 +214,25 @@ export default function ModelSetupModal({
         <div className="modal-body model-setup-body">
           {!status ? (
             <p className="model-assets-loading" aria-live="polite">
-              Checking what&apos;s already here…
+              Checking what&apos;s already installed…
             </p>
           ) : allReady ? (
-            <>
-              <div className="model-setup-ready" role="status">
-                <strong>Everything is installed.</strong>
-                <p>The writing companion and photo reader now work entirely on this device.</p>
-              </div>
-
-              {needsComputeChoice ? (
-                <section className="compute-choice" aria-labelledby="compute-choice-title">
-                  <h3 className="compute-choice-title" id="compute-choice-title">
-                    Want faster answers?
-                  </h3>
-                  <p className="settings-copy">
-                    Your {accelNoun} can speed up answers and photo reading. We&apos;ll
-                    run a quick check before turning it on.
-                  </p>
-                  <div className="compute-options" role="radiogroup" aria-label="Performance choice">
-                    <label
-                      className={`compute-option ${computeChoice === 'gpu' ? 'is-selected' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="compute-choice"
-                        value="gpu"
-                        data-testid="compute-choice-gpu"
-                        checked={computeChoice === 'gpu'}
-                        onChange={() => setComputeChoice('gpu')}
-                        disabled={computeBusy}
-                      />
-                      <span className="compute-option-copy">
-                        <strong>Use my {accelNoun}</strong>
-                        <span>Faster answers and photo reading</span>
-                      </span>
-                      {computeChoice === 'gpu' ? (
-                        <CheckIcon size={14} className="compute-option-check" />
-                      ) : null}
-                    </label>
-                    <label
-                      className={`compute-option ${computeChoice === 'cpu' ? 'is-selected' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="compute-choice"
-                        value="cpu"
-                        data-testid="compute-choice-cpu"
-                        checked={computeChoice === 'cpu'}
-                        onChange={() => setComputeChoice('cpu')}
-                        disabled={computeBusy}
-                      />
-                      <span className="compute-option-copy">
-                        <strong>Use the standard setting</strong>
-                        <span>Works on almost every computer</span>
-                      </span>
-                      {computeChoice === 'cpu' ? (
-                        <CheckIcon size={14} className="compute-option-check" />
-                      ) : null}
-                    </label>
-                  </div>
-                  <p className="settings-fineprint">
-                    You can change this later in Settings. If the check doesn&apos;t work,
-                    nothing changes.
-                  </p>
-                </section>
-              ) : null}
-
-              {allReady && compute?.choiceMade ? (
-                <p
-                  className={`compute-status ${compute.mode === 'gpu' ? 'is-ok' : ''}`}
-                  data-testid="compute-status"
-                  data-mode={compute.mode}
-                  data-error-code={compute.lastError?.code || ''}
-                  aria-live="polite"
-                >
-                  {compute.mode === 'gpu'
-                    ? `Using your ${accelNoun} for faster answers.`
-                    : 'Using the standard setting.'}
-                </p>
-              ) : null}
-            </>
+            <div className="model-setup-ready" role="status">
+              <strong>Everything is installed.</strong>
+              <p>
+                Your writing companion and photo reader now work completely offline on this
+                computer. You can adjust graphics acceleration anytime in Settings.
+              </p>
+            </div>
           ) : (
             <>
               <p className="settings-copy model-setup-intro" data-testid="model-setup-intro">
-                The writing companion and the photo reader each need a one-time
-                download. After that, both work without an internet connection.
+                Download these once so your writing companion and photo reader work privately on
+                this computer with no internet needed afterward.
               </p>
               <div className="model-setup-summary">
                 <span>
-                  {formatBytes(status?.downloadedBytes || 0)} of{' '}
-                  {formatBytes(status?.totalBytes || 0)}
+                  {formatBytes(status?.downloadedBytes || 0)} of {formatBytes(totalBytes)}
                 </span>
                 <strong>{progress}%</strong>
               </div>
@@ -322,18 +246,138 @@ export default function ModelSetupModal({
               >
                 <span style={{ width: `${Math.max(2, progress)}%` }} />
               </div>
-              <ModelAssetList
-                status={status}
-                assetIds={assets.map((asset) => asset.id)}
-                showFile={false}
-                onDownload={(assetId) => run(() => onDownload(assetId))}
-                onCancel={onCancel}
-                onImportFile={(assetId) => run(() => onImportFile(assetId))}
-                disabled={busy}
-              />
+
+              <div className="model-assets">
+                {featureGroups.map((group) => {
+                  const Icon = group.icon;
+                  const state = groupState(group.parts);
+                  const ready = state === 'ready';
+                  const active =
+                    state === 'downloading' || state === 'verifying' || state === 'installing';
+                  const bytesDone = group.parts.reduce(
+                    (sum, part) => sum + (Number(part.bytesDownloaded) || 0),
+                    0
+                  );
+                  const bytesExpected = group.parts.reduce(
+                    (sum, part) => sum + (Number(part.expectedBytes) || 0),
+                    0
+                  );
+                  const groupProgress =
+                    bytesExpected > 0
+                      ? Math.min(100, Math.round((bytesDone / bytesExpected) * 100))
+                      : 0;
+                  const groupError = group.parts.find((part) => part.error)?.error;
+                  const groupActiveHere = group.parts.some(
+                    (part) => status.downloading === part.id
+                  );
+                  const blocked = modelBusy && !groupActiveHere;
+
+                  return (
+                    <div
+                      key={group.id}
+                      className={`model-asset is-${state}`}
+                      data-testid={group.id}
+                      data-state={state}
+                    >
+                      <div className="model-asset-icon" aria-hidden="true">
+                        {ready ? <CheckIcon size={15} /> : <Icon size={15} />}
+                      </div>
+                      <div className="model-asset-main">
+                        <div className="model-asset-head">
+                          <strong>{group.title}</strong>
+                          <span className={`model-asset-state ${ready ? 'is-ok' : ''}`}>
+                            {groupStateLabel(state)}
+                          </span>
+                        </div>
+                        <p className="model-group-desc">{group.description}</p>
+                        <div className="model-asset-meta">
+                          <span>
+                            {formatBytes(bytesDone)} / {formatBytes(bytesExpected)}
+                          </span>
+                        </div>
+                        {active || groupProgress > 0 ? (
+                          <div
+                            className="model-progress-track"
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={groupProgress}
+                            aria-label={`${group.title} download progress`}
+                          >
+                            <span style={{ width: `${Math.max(2, groupProgress)}%` }} />
+                          </div>
+                        ) : null}
+                        {groupError ? (
+                          <p className="model-asset-error" role="alert">
+                            <AlertIcon size={13} />
+                            {groupError.message}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="model-asset-actions">
+                        {active && state === 'downloading' && onCancel ? (
+                          <button
+                            type="button"
+                            className="button button-quiet button-small"
+                            onClick={onCancel}
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
+                        {!ready && !active ? (
+                          <button
+                            type="button"
+                            className="button button-quiet button-small"
+                            onClick={() => downloadGroup(group.parts.map((part) => part.id))}
+                            disabled={blocked}
+                          >
+                            {state === 'paused'
+                              ? 'Resume'
+                              : state === 'error'
+                                ? 'Try again'
+                                : 'Download'}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <details className="settings-disclosure">
+                <summary>Already have the downloaded files on your computer?</summary>
+                <div className="settings-disclosure-body">
+                  <p className="settings-fineprint">
+                    If you downloaded the files separately, choose the folder containing all three
+                    files.
+                  </p>
+                  <button
+                    type="button"
+                    className="button button-quiet button-small"
+                    onClick={() =>
+                      run(async () => {
+                        const result = await onImportFolder();
+                        if (result && !result.canceled && !result.imported?.length) {
+                          setActionError(
+                            'We couldn’t find the right files in that folder. Choose the folder holding the downloaded files.'
+                          );
+                        } else if (result?.failed?.length) {
+                          setActionError(
+                            'Some files didn’t match, or couldn’t be copied over. Check the folder and try again.'
+                          );
+                        }
+                      })
+                    }
+                    disabled={modelBusy}
+                  >
+                    Import from a folder
+                  </button>
+                </div>
+              </details>
+
               <p className="model-setup-skip-note">
-                You can skip this and still write, search, and export. The download
-                will be waiting in Settings whenever you want it.
+                You can skip this anytime and keep writing, searching, and backing up your journal
+                offline.
               </p>
             </>
           )}
@@ -349,37 +393,17 @@ export default function ModelSetupModal({
         <footer className="modal-foot model-setup-foot">
           <span className="modal-foot-note">
             <LockIcon size={12} />
-            Downloaded once. Checked on your device.
+            Downloaded once. Checked on your computer.
           </span>
           <div className="model-setup-actions">
-            <button
-              type="button"
-              className="text-button"
-              onClick={() =>
-                run(async () => {
-                  const result = await onImportFolder();
-                  if (result && !result.canceled && !result.imported?.length) {
-                    setActionError(
-                      'We couldn’t find the right files in that folder. Choose the folder that holds all three downloaded files.'
-                    );
-                  } else if (result?.failed?.length) {
-                    setActionError('Some files didn’t match, or couldn’t be copied over. Check the folder and try again.');
-                  }
-                })
-              }
-              disabled={busy}
-            >
-              Use files I already have
-            </button>
-            {!allReady || needsComputeChoice ? (
+            {!allReady ? (
               <button
                 type="button"
                 className="button button-quiet"
                 data-testid="model-setup-not-now"
                 onClick={close}
-                disabled={computeBusy}
               >
-                {!allReady && modelBusy ? 'Cancel download' : 'Not now'}
+                {modelBusy ? 'Cancel download' : 'Not now'}
               </button>
             ) : null}
             <button
@@ -388,7 +412,7 @@ export default function ModelSetupModal({
               className="button button-primary"
               data-testid="model-setup-primary"
               onClick={handlePrimary}
-              disabled={computeBusy || (!allReady && (modelBusy || !missing.length))}
+              disabled={!allReady && (modelBusy || !missing.length)}
             >
               {primaryLabel}
             </button>

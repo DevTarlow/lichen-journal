@@ -57,6 +57,7 @@ export default function CompanionRail({
   onToggleTag,
   onSetMood,
   onReadAgain,
+  onOpenOverview,
   onReflect,
   onAnswerReflection,
   onCancel,
@@ -114,6 +115,7 @@ export default function CompanionRail({
         onToggleTag={onToggleTag}
         onSetMood={onSetMood}
         onReadAgain={onReadAgain}
+        onOpenOverview={onOpenOverview}
       />
 
       <JournalCard
@@ -125,8 +127,8 @@ export default function CompanionRail({
       <footer className="companion-footer companion-rail-footer">
         <span className="privacy-dot" aria-hidden="true" />
         <p>
-          Generated on this device with MiniCPM-V 4.7. Never uploaded, never trained on. Artificial
-          reflection is not therapy.
+          Runs privately on this device. Nothing is uploaded or shared. For personal reflection, not
+          therapy or medical advice.
         </p>
       </footer>
     </aside>
