@@ -1,6 +1,7 @@
 'use strict';
 
 const { sanitizeTags, isHexColor, normalizePalette } = require('./db');
+const { numberSentences } = require('./ai-prompts');
 
 const MAX_AI_INPUT_CHARS = 6000;
 const FALLBACK_QUESTION = 'What part of this feels most important to stay with for a moment?';
@@ -341,6 +342,198 @@ function normalizePaletteResult(raw, { text = '', mood = null } = {}) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Vault threads: tolerant tool planning, then a deterministic grounding gate.
+// Nothing the model says about the past reaches the interface until it has been
+// checked against SQLite and replaced with the stored sentence.
+// ---------------------------------------------------------------------------
+
+const MAX_THREAD_LINKS = 2;
+const MAX_TOOL_CALLS = 2;
+const MAX_THREAD_NOTE_CHARS = 160;
+
+function normalizeToolCalls(list, { maxCalls = MAX_TOOL_CALLS, allowedNames = null } = {}) {
+  const calls = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== 'object') continue;
+    let name = item.tool ?? item.name ?? item.tool_name ?? '';
+    let argsRaw = item.args ?? item.arguments ?? item.params ?? item.input ?? {};
+    if (!name && item.function && typeof item.function === 'object') {
+      name = item.function.name ?? '';
+      argsRaw = item.function.arguments ?? {};
+    }
+    name = typeof name === 'string' ? name.trim() : '';
+    if (!name) continue;
+    if (allowedNames && !allowedNames.includes(name)) continue;
+    let args = {};
+    if (typeof argsRaw === 'string') {
+      try {
+        const parsedArgs = JSON.parse(argsRaw);
+        args = parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs) ? parsedArgs : {};
+      } catch {
+        args = {};
+      }
+    } else if (argsRaw && typeof argsRaw === 'object' && !Array.isArray(argsRaw)) {
+      args = argsRaw;
+    }
+    calls.push({ name, args });
+    if (calls.length >= Math.max(0, maxCalls)) break;
+  }
+  return calls;
+}
+
+/**
+ * Read a planned set of vault tool calls. It accepts the shapes a small model
+ * actually produces: a wrapper object, a bare array, fenced JSON, and either
+ * `tool`/`name` keys. Unknown tools are dropped here; the caller re-checks.
+ */
+function parseToolPlan(raw, { maxCalls = MAX_TOOL_CALLS, allowedNames = null } = {}) {
+  const text = typeof raw === 'string' ? raw : '';
+  const parsed = parseJsonObject(text);
+  let list = [];
+  if (parsed) {
+    for (const key of ['calls', 'tools', 'plan', 'steps', 'tool_calls']) {
+      if (Array.isArray(parsed[key])) {
+        list = parsed[key];
+        break;
+      }
+    }
+    if (!list.length && (parsed.call || parsed.tool || parsed.name)) {
+      list = [parsed.call || parsed];
+    }
+  }
+  if (!list.length) {
+    const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+    const start = trimmed.indexOf('[');
+    const end = trimmed.lastIndexOf(']');
+    if (start !== -1 && end > start) {
+      try {
+        const array = JSON.parse(trimmed.slice(start, end + 1));
+        if (Array.isArray(array)) list = array;
+      } catch {
+        list = [];
+      }
+    }
+  }
+  return { calls: normalizeToolCalls(list, { maxCalls, allowedNames }) };
+}
+
+function normalizeThreadNote(value) {
+  return Array.from(String(value == null ? '' : value).replace(/\s+/g, ' ').trim())
+    .slice(0, MAX_THREAD_NOTE_CHARS)
+    .join('');
+}
+
+/**
+ * Deterministic grounding gate. A proposed link survives only when its date
+ * exists in the vault, is not today's page, and its sentence number exists. The
+ * stored sentence replaces whatever the model wrote, so a quote can never be
+ * invented.
+ */
+function verifyThreads(proposal, { getEntry, excludeDate = '', maxLinks = MAX_THREAD_LINKS } = {}) {
+  const links = [];
+  const dropped = [];
+  if (!proposal || typeof proposal !== 'object') return { links, dropped };
+  const rawLinks = Array.isArray(proposal.links) ? proposal.links : [];
+  for (const raw of rawLinks) {
+    if (!raw || typeof raw !== 'object') continue;
+    const date = typeof raw.date === 'string' ? raw.date.trim().slice(0, 10) : '';
+    const indexValue = raw.sentence_index ?? raw.sentenceIndex ?? raw.index;
+    const index = Number.parseInt(indexValue, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date === excludeDate) {
+      dropped.push({ date, reason: 'date' });
+      continue;
+    }
+    let entry = null;
+    try {
+      entry = getEntry(date);
+    } catch {
+      entry = null;
+    }
+    if (!entry || typeof entry.body !== 'string') {
+      dropped.push({ date, reason: 'missing' });
+      continue;
+    }
+    const { sentences } = numberSentences(entry.body);
+    if (!Number.isInteger(index) || index < 1 || index > sentences.length) {
+      dropped.push({ date, reason: 'sentence' });
+      continue;
+    }
+    const anchor = String(sentences[index - 1] || '').trim();
+    if (!anchor) {
+      dropped.push({ date, reason: 'sentence' });
+      continue;
+    }
+    if (links.some((link) => link.date === date && link.anchor === anchor)) continue;
+    links.push({
+      date,
+      sentenceIndex: index,
+      anchor: Array.from(anchor).slice(0, 240).join(''),
+      title: typeof entry.title === 'string' ? entry.title.slice(0, 120) : '',
+      note: normalizeThreadNote(raw.note)
+    });
+    if (links.length >= Math.max(1, maxLinks)) break;
+  }
+  return { links, dropped };
+}
+
+/**
+ * Remove quotation marks around any phrase that does not appear verbatim in a
+ * verified sentence. The words stay, the borrowed authority does not.
+ */
+function scrubUnverifiedQuotes(question, sentences = []) {
+  const anchors = (Array.isArray(sentences) ? sentences : [])
+    .map((sentence) => String(sentence || '').toLowerCase())
+    .filter(Boolean);
+  if (!anchors.length) return String(question || '').replace(/[\u201c\u201d"]/g, '');
+  return String(question || '').replace(/[\u201c"]([^\u201d"\n]{3,160})[\u201d"]/g, (match, inner) => {
+    const needle = inner.trim().toLowerCase();
+    if (anchors.some((anchor) => anchor.includes(needle))) return match;
+    return inner;
+  });
+}
+
+function cleanThreadQuestion(raw) {
+  let text = stripModelTags(
+    String(raw || '')
+      .replace(/\[\/?(?:query|question|answer|entry|reflection|inst|sys)\]/gi, ' ')
+      .replace(/```[\w-]*\n?/g, '')
+      .replace(/```/g, '')
+      .replace(/\r/g, '')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  text = text.replace(/^(?:companion|assistant|question|reflection|thread)\s*:\s*/i, '');
+  text = text.replace(/^["'\u201c\u201d\u2018\u2019]+/, '').replace(/["'\u201c\u201d\u2018\u2019]+$/, '');
+  const questionIndex = text.indexOf('?');
+  if (questionIndex !== -1) text = text.slice(0, questionIndex + 1);
+  text = collapseRepeats(text).trim();
+  return Array.from(text).slice(0, 320).join('');
+}
+
+/**
+ * Collapse a model that starts repeating itself, without touching normal
+ * repetition of a word in a sentence.
+ */
+function collapseRepeats(value) {
+  let text = String(value == null ? '' : value);
+  if (!text) return text;
+  // Immediate word stutter: "calm calm calm".
+  text = text.replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1');
+  // A phrase repeated two or more times in a row, punctuation aside.
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(
+      /\b((?:\w+[\s,]+){0,7}\w+)(?:[.!?,;:\s]+\1){2,}/gi,
+      '$1'
+    );
+  } while (text !== previous);
+  return text;
+}
+
 function formatAiError(error) {
   if (!error) return { code: 'AI_ERROR', message: 'The companion could not respond.' };
   return {
@@ -351,6 +544,15 @@ function formatAiError(error) {
 
 module.exports = {
   MAX_AI_INPUT_CHARS,
+  MAX_THREAD_LINKS,
+  MAX_TOOL_CALLS,
+  MAX_THREAD_NOTE_CHARS,
+  normalizeToolCalls,
+  parseToolPlan,
+  verifyThreads,
+  scrubUnverifiedQuotes,
+  cleanThreadQuestion,
+  collapseRepeats,
   FALLBACK_QUESTION,
   CURATED_PALETTES,
   truncateForModel,

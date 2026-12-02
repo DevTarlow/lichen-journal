@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { runThreadsAgent } from '../src/main/ai-agent.js';
+
+const ENTRY = {
+  '2026-10-02': {
+    title: 'Slow river',
+    body: 'I walked to the river. The water was low. I stayed until the light went.'
+  },
+  '2026-10-11': {
+    title: 'Kitchen',
+    body: 'I made soup for myself. The kitchen felt warm.'
+  }
+};
+
+function fakeComplete(responses) {
+  const calls = [];
+  const queue = [...responses];
+  return {
+    calls,
+    async complete(options) {
+      calls.push(options);
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      return typeof next === 'function' ? next(options) : next;
+    }
+  };
+}
+
+function fakeTools() {
+  const calls = [];
+  return {
+    calls,
+    tools: [
+      {
+        name: 'search_entries_fts',
+        description: 'Search past entries',
+        parameters: { type: 'object', properties: { query: { type: 'string' } } },
+        run(args) {
+          calls.push({ name: 'search_entries_fts', args });
+          return {
+            tool: 'search_entries_fts',
+            query: args.query,
+            matches: [{ date: '2026-10-02', title: 'Slow river', snippet: 'river', mood: 6 }]
+          };
+        }
+      },
+      {
+        name: 'get_entry_sentences',
+        description: 'Read one past entry sentence by sentence',
+        parameters: { type: 'object', properties: { date: { type: 'string' } } },
+        run(args) {
+          calls.push({ name: 'get_entry_sentences', args });
+          return {
+            tool: 'get_entry_sentences',
+            date: args.date,
+            sentences: [{ index: 1, text: 'I walked to the river.' }]
+          };
+        }
+      }
+    ]
+  };
+}
+
+const PLAN = JSON.stringify({
+  calls: [
+    { tool: 'search_entries_fts', args: { query: 'river', excludeDate: '2026-11-03' } },
+    { tool: 'get_entry_sentences', args: { date: '2026-10-02' } }
+  ]
+});
+
+const SYNTH = JSON.stringify({
+  links: [
+    { date: '2026-10-02', sentence_index: 1, note: 'the river as a place to slow down' }
+  ],
+  question: 'What does the river give you that the week does not?'
+});
+
+function runner(responses) {
+  const completion = fakeComplete(responses);
+  return {
+    completion,
+    async run(overrides = {}) {
+      return runThreadsAgent({
+        complete: completion.complete,
+        tools: fakeTools().tools,
+        getEntry: (date) => ENTRY[date] || null,
+        date: '2026-11-03',
+        text: 'The river was quiet today.',
+        ...overrides
+      });
+    }
+  };
+}
+
+describe('threads agent', () => {
+  it('plans, checks the vault, and returns only a verified past page', async () => {
+    const { completion, run } = runner([PLAN, SYNTH]);
+    const result = await run();
+
+    expect(completion.calls).toHaveLength(2);
+    expect(completion.calls[0].systemPrompt).toContain('search_entries_fts');
+    expect(completion.calls[1].prompt).toContain('2026-10-02');
+    expect(result.links).toEqual([
+      {
+        date: '2026-10-02',
+        sentenceIndex: 1,
+        anchor: 'I walked to the river.',
+        title: 'Slow river',
+        note: 'the river as a place to slow down'
+      }
+    ]);
+    expect(result.question).toBe('What does the river give you that the week does not?');
+    expect(result.trace.tools.map((entry) => entry.name)).toEqual([
+      'search_entries_fts',
+      'get_entry_sentences'
+    ]);
+    expect(result.trace.entriesChecked).toBe(2);
+    expect(result.trace.linksVerified).toBe(1);
+    expect(result.trace.steps.map((step) => step.id)).toEqual(['plan', 'tools', 'verify']);
+  });
+
+  it('drops a hallucinated date instead of surfacing a memory', async () => {
+    const invented = JSON.stringify({
+      links: [{ date: '2024-01-01', sentence_index: 2, note: 'something that never happened' }],
+      question: 'Did this echo an older page?'
+    });
+    const { run } = runner([PLAN, invented, invented]);
+    const result = await run();
+
+    expect(result.links).toEqual([]);
+    expect(result.question).toBe('Did this echo an older page?');
+    expect(result.trace.linksVerified).toBe(0);
+    expect(result.dropped.some((item) => item.reason === 'missing')).toBe(true);
+  });
+
+  it('rejects a sentence number outside the stored entry', async () => {
+    const invented = JSON.stringify({
+      links: [{ date: '2026-10-02', sentence_index: 9, note: 'too far' }],
+      question: ''
+    });
+    const { run } = runner([PLAN, invented, invented]);
+    const result = await run();
+
+    expect(result.links).toEqual([]);
+    expect(result.dropped.some((item) => item.reason === 'sentence')).toBe(true);
+  });
+
+  it('retries once with the real check results and can still succeed', async () => {
+    const { completion, run } = runner([
+      PLAN,
+      JSON.stringify({ links: [], question: '' }),
+      SYNTH
+    ]);
+    const result = await run();
+
+    expect(completion.calls).toHaveLength(3);
+    expect(completion.calls[2].prompt).toContain('earlier attempt');
+    expect(result.links).toHaveLength(1);
+    expect(result.trace.retries).toBe(1);
+  });
+
+  it('never invents a memory when the vault has nothing to cite', async () => {
+    const { run } = runner([PLAN, JSON.stringify({ links: [], question: '' })]);
+    const result = await run();
+
+    expect(result.links).toEqual([]);
+    expect(result.question).toBe('');
+    expect(result.trace.linksVerified).toBe(0);
+  });
+
+  it('removes quotation marks the vault cannot back up', async () => {
+    const withQuote = JSON.stringify({
+      links: [
+        { date: '2026-10-02', sentence_index: 1, note: 'the river' }
+      ],
+      question: 'You wrote "I walked to the river." — what did that walk hold?'
+    });
+    const quotedButFake = JSON.stringify({
+      links: [{ date: '2026-10-02', sentence_index: 1, note: 'the river' }],
+      question: 'You wrote "the ocean forgave me" — what did that mean?'
+    });
+    const { run } = runner([PLAN, withQuote]);
+    const first = await run();
+    expect(first.question).toContain('"I walked to the river."');
+
+    const second = await runner([PLAN, quotedButFake]).run();
+    expect(second.question).toBe('You wrote the ocean forgave me — what did that mean?');
+  });
+
+  it('survives a plan it cannot parse by running no tools', async () => {
+    const { completion, run } = runner(['I would rather not.', SYNTH]);
+    const result = await run();
+
+    expect(completion.calls).toHaveLength(2);
+    expect(result.trace.tools).toEqual([]);
+    expect(result.trace.steps[0].detail).toBe('nothing worth checking');
+    expect(result.links).toHaveLength(1);
+  });
+
+  it('ignores a tool the model is not allowed to call', async () => {
+    const sneaky = JSON.stringify({
+      calls: [{ tool: 'delete_entry', args: { date: '2026-10-02' } }]
+    });
+    const { run } = runner([sneaky, SYNTH]);
+    const result = await run();
+
+    expect(result.trace.tools).toEqual([]);
+    expect(result.links).toHaveLength(1);
+  });
+
+  it('caps the plan at two tool calls', async () => {
+    const tooMany = JSON.stringify({
+      calls: [
+        { tool: 'search_entries_fts', args: { query: 'a' } },
+        { tool: 'search_entries_fts', args: { query: 'b' } },
+        { tool: 'search_entries_fts', args: { query: 'c' } }
+      ]
+    });
+    const { run } = runner([tooMany, SYNTH]);
+    const result = await run();
+
+    expect(result.trace.tools).toHaveLength(2);
+  });
+});

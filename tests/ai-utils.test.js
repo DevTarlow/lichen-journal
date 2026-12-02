@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   FALLBACK_QUESTION,
   cleanReflection,
+  cleanThreadQuestion,
+  collapseRepeats,
   fallbackSummary,
   normalizeMetadata,
   normalizePaletteResult,
   parseJsonObject,
-  truncateForModel
+  parseToolPlan,
+  scrubUnverifiedQuotes,
+  truncateForModel,
+  verifyThreads
 } from '../src/main/ai-utils.js';
 
 describe('reflection cleanup', () => {
@@ -222,5 +227,142 @@ describe('palette normalization', () => {
     expect(palette.hex_colors).toEqual(['#4f6b52', '#9db28f', '#e7e2d3']);
     expect(palette.vibe_name).toMatch(/^[a-z ]+$/);
     expect(palette.vibe_name).not.toContain('{');
+  });
+});
+
+describe('thread planning', () => {
+  it('reads a wrapped plan, a bare array, and fenced JSON', () => {
+    expect(
+      parseToolPlan('{"calls":[{"tool":"search_entries_fts","args":{"query":"river"}}]}')
+        .calls
+    ).toEqual([{ name: 'search_entries_fts', args: { query: 'river' } }]);
+    expect(
+      parseToolPlan('```json\n[{"name":"get_entry_sentences","arguments":"{\\"date\\":\\"2026-10-02\\"}"}]\n```')
+        .calls
+    ).toEqual([{ name: 'get_entry_sentences', args: { date: '2026-10-02' } }]);
+  });
+
+  it('accepts the OpenAI-style function call shape', () => {
+    expect(
+      parseToolPlan(
+        '{"tool_calls":[{"function":{"name":"get_recent_mood_arc","arguments":"{\\"days\\":14}"}}]}'
+      ).calls
+    ).toEqual([{ name: 'get_recent_mood_arc', args: { days: 14 } }]);
+  });
+
+  it('drops unknown tools and stops at two calls', () => {
+    const plan = parseToolPlan(
+      JSON.stringify({
+        calls: [
+          { tool: 'delete_entry', args: {} },
+          { tool: 'search_entries_fts', args: { query: 'a' } },
+          { tool: 'search_entries_fts', args: { query: 'b' } },
+          { tool: 'search_entries_fts', args: { query: 'c' } }
+        ]
+      }),
+      { allowedNames: ['search_entries_fts'] }
+    );
+    expect(plan.calls).toHaveLength(2);
+    expect(plan.calls.map((call) => call.args.query)).toEqual(['a', 'b']);
+  });
+
+  it('returns no calls for prose or broken JSON', () => {
+    expect(parseToolPlan('I will look for the river.').calls).toEqual([]);
+    expect(parseToolPlan('{"calls": [').calls).toEqual([]);
+    expect(parseToolPlan('').calls).toEqual([]);
+  });
+});
+
+describe('deterministic thread grounding', () => {
+  const entries = {
+    '2026-10-02': {
+      title: 'Slow river',
+      body: 'I walked to the river. The water was low. I stayed until the light went.'
+    }
+  };
+  const getEntry = (date) => entries[date] || null;
+
+  it('replaces a proposed quote with the stored sentence', () => {
+    const result = verifyThreads(
+      {
+        links: [
+          {
+            date: '2026-10-02',
+            sentence_index: 2,
+            note: 'the low water',
+            anchor: 'something the model made up'
+          }
+        ]
+      },
+      { getEntry, excludeDate: '2026-11-03' }
+    );
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0].anchor).toBe('The water was low.');
+    expect(result.links[0].sentenceIndex).toBe(2);
+    expect(result.links[0].title).toBe('Slow river');
+  });
+
+  it('drops a date that does not exist, today, and a bad sentence number', () => {
+    const result = verifyThreads(
+      {
+        links: [
+          { date: '2023-01-01', sentence_index: 1 },
+          { date: '2026-11-03', sentence_index: 1 },
+          { date: '2026-10-02', sentence_index: 42 }
+        ]
+      },
+      { getEntry, excludeDate: '2026-11-03' }
+    );
+    expect(result.links).toEqual([]);
+    expect(result.dropped.map((item) => item.reason).sort()).toEqual([
+      'date',
+      'missing',
+      'sentence'
+    ]);
+  });
+
+  it('keeps at most two links and removes duplicates', () => {
+    const result = verifyThreads(
+      {
+        links: [
+          { date: '2026-10-02', sentence_index: 1 },
+          { date: '2026-10-02', sentence_index: 1 },
+          { date: '2026-10-02', sentence_index: 3 }
+        ]
+      },
+      { getEntry }
+    );
+    expect(result.links).toHaveLength(2);
+    expect(result.links.map((link) => link.sentenceIndex)).toEqual([1, 3]);
+  });
+
+  it('scrubs quotes the vault cannot support and keeps real ones', () => {
+    const real = 'I walked to the river.';
+    expect(scrubUnverifiedQuotes('You wrote "I walked to the river." — why?', [real])).toBe(
+      'You wrote "I walked to the river." — why?'
+    );
+    expect(scrubUnverifiedQuotes('You wrote "the ocean forgave me" — why?', [real])).toBe(
+      'You wrote the ocean forgave me — why?'
+    );
+    expect(scrubUnverifiedQuotes('You wrote "anything".', [])).toBe('You wrote anything.');
+  });
+});
+
+describe('thread question cleanup', () => {
+  it('keeps one question and drops prefixes', () => {
+    expect(cleanThreadQuestion('Question: What did that walk hold?')).toBe(
+      'What did that walk hold?'
+    );
+    expect(cleanThreadQuestion('')).toBe('');
+    expect(cleanThreadQuestion('No question at all.')).toBe('No question at all.');
+  });
+
+  it('collapses a repeating loop without touching normal words', () => {
+    expect(collapseRepeats('I felt calm calm calm today.')).toBe('I felt calm today.');
+    expect(collapseRepeats('we walked and we walked and we walked and')).toBe(
+      'we walked and'
+    );
+    expect(collapseRepeats('I feel calm. I feel calm. I feel calm.')).toBe('I feel calm.');
+    expect(collapseRepeats('a very good day')).toBe('a very good day');
   });
 });

@@ -26,6 +26,7 @@ const {
   normalizeComputeMode,
   resolveRuntimeOptions
 } = require('./compute-utils');
+const { runThreadsAgent } = require('./ai-agent');
 const { companion: companionCopy } = require('./copy');
 
 const CONTEXT_SIZE = 4096;
@@ -483,6 +484,16 @@ class AiEngine extends EventEmitter {
         temperature,
         topP,
         topK: 40,
+        // Keep short answers from tipping into repetition loops. The mild
+        // penalty and minP of 0 are what OpenBMB's llama.cpp notes suggest for
+        // MiniCPM on llama.cpp; they do not change the calm tone.
+        minP: 0,
+        repeatPenalty: {
+          penalty: 1.08,
+          frequencyPenalty: 0.1,
+          presencePenalty: 0.1,
+          lastTokens: 64
+        },
         signal,
         stopOnAbortSignal: true,
         trimWhitespaceSuffix: true,
@@ -592,6 +603,52 @@ class AiEngine extends EventEmitter {
         signal
       });
       return normalizePaletteResult(raw, { text: entry, mood });
+    });
+  }
+
+  /**
+   * The bounded vault-aware loop for the Threads card: plan, run at most two
+   * read-only vault checks, synthesize, then let the deterministic grounding
+   * gate keep only real past pages. It stays in the existing request queue, so
+   * it never interleaves with a reflection or metadata pass.
+   */
+  async threads({ text, requestId, date = '', tools = [], getEntry, metadata = null } = {}) {
+    const entry = truncateForModel(text);
+    if (!entry) {
+      throw new AiEngineError('EMPTY_ENTRY', 'Write a little before looking for threads.');
+    }
+    if (typeof getEntry !== 'function') {
+      throw new AiEngineError('AI_INTERNAL', 'The vault could not be read.');
+    }
+    return this.#withRequest(requestId, async (signal) => {
+      const complete = async ({
+        systemPrompt,
+        prompt,
+        maxTokens,
+        temperature,
+        responsePrefix
+      }) => {
+        if (signal.aborted) {
+          throw new AiEngineError('AI_CANCELLED', 'The companion request was cancelled.');
+        }
+        return this.#runPrompt({
+          systemPrompt,
+          prompt,
+          maxTokens,
+          temperature,
+          topP: 0.9,
+          responsePrefix,
+          signal
+        });
+      };
+      return runThreadsAgent({
+        complete,
+        tools,
+        getEntry,
+        date,
+        text: entry,
+        metadata
+      });
     });
   }
 
