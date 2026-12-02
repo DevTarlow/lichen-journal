@@ -275,6 +275,55 @@ describe('threads agent', () => {
     ).toHaveLength(2);
     expect(result.trace.tools.length).toBeLessThanOrEqual(3);
   });
+
+  it('excludes today even when the planner omits excludeDate or requests today sentences', async () => {
+    const seenArgs = [];
+    const scopedTools = [
+      {
+        name: 'search_entries_fts',
+        description: 'Search past entries',
+        parameters: { type: 'object', properties: { query: { type: 'string' }, excludeDate: { type: 'string' } } },
+        run(args) {
+          seenArgs.push({ tool: 'search_entries_fts', ...args });
+          const all = [
+            { date: '2026-11-03', title: 'Today', snippet: 'river', mood: 6 },
+            { date: '2026-10-02', title: 'Slow river', snippet: 'river', mood: 6 }
+          ];
+          return {
+            tool: 'search_entries_fts',
+            query: args.query,
+            matches: all.filter((m) => m.date !== args.excludeDate)
+          };
+        }
+      },
+      {
+        name: 'get_entry_sentences',
+        description: 'Read one past entry sentence by sentence',
+        parameters: { type: 'object', properties: { date: { type: 'string' } } },
+        run(args) {
+          seenArgs.push({ tool: 'get_entry_sentences', ...args });
+          return {
+            tool: 'get_entry_sentences',
+            date: args.date,
+            sentences: [{ index: 1, text: ENTRY[args.date]?.body || 'The river felt steady.' }]
+          };
+        }
+      }
+    ];
+    const sloppyPlan = JSON.stringify({
+      calls: [
+        { tool: 'search_entries_fts', args: { query: 'river' } },
+        { tool: 'get_entry_sentences', args: { date: '2026-11-03' } }
+      ]
+    });
+    const { run } = runner([sloppyPlan, SYNTH]);
+    const result = await run({ tools: scopedTools });
+
+    expect(seenArgs[0]).toEqual({ tool: 'search_entries_fts', query: 'river', excludeDate: '2026-11-03' });
+    expect(seenArgs.some((c) => c.tool === 'get_entry_sentences' && c.date === '2026-11-03')).toBe(false);
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0].date).toBe('2026-10-02');
+  });
 });
 
 describe('deterministic anchor picking', () => {

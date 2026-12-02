@@ -172,11 +172,26 @@ export default function AfterWritingOverview({
   const threadTraceSteps = useMemo(() => {
     const steps = (threads && threads.trace && threads.trace.steps) || [];
     const list = steps.map((step) => ({ label: step.label, detail: step.detail }));
-    const toolNames = ((threads && threads.trace && threads.trace.tools) || [])
-      .filter((tool) => !tool.failed)
-      .map((tool) => TOOL_LABELS[tool.name] || tool.name);
-    if (toolNames.length) {
-      list.push({ label: 'Local checks used', detail: toolNames.join(', ') });
+    const tools = ((threads && threads.trace && threads.trace.tools) || []).filter(
+      (tool) => !tool.failed
+    );
+    const formattedTools = tools.map((tool) => {
+      const name = TOOL_LABELS[tool.name] || tool.name;
+      const args = tool.args && typeof tool.args === 'object' ? tool.args : {};
+      const argHint = args.query
+        ? ` "${args.query}"`
+        : args.tag
+          ? ` #${args.tag}`
+          : args.date
+            ? ` ${args.date}`
+            : args.days
+              ? ` ${args.days}d`
+              : '';
+      const count = Number.isInteger(tool.rows) ? ` (${tool.rows})` : '';
+      return `${name}${argHint}${count}`;
+    });
+    if (formattedTools.length) {
+      list.push({ label: 'Local checks used', detail: formattedTools.join(', ') });
     }
     return list;
   }, [threads]);

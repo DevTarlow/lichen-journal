@@ -14,6 +14,7 @@ const vendorRoot = path.join(__dirname, '..', 'vendor', 'llama');
 const key = currentRuntimeKey();
 const runtime = OCR_RUNTIME_MANIFEST[key];
 const binaryName = process.platform === 'win32' ? 'llama-mtmd-cli.exe' : 'llama-mtmd-cli';
+const serverBinaryName = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
 const cpuTarget = path.join(vendorRoot, key);
 const gpuTarget = path.join(cpuTarget, 'gpu');
 const cpuOnly = process.argv.includes('--cpu-only');
@@ -91,6 +92,33 @@ function checkRuntime({ label, spec, targetDir, allowMissing }) {
       console.error(`${label} runtime is not executable.`);
       failed = true;
     }
+  }
+  const serverPath = path.join(targetDir, serverBinaryName);
+  if (!fs.existsSync(serverPath)) {
+    console.error(`Missing ${label.toLowerCase()} decision server: ${serverPath}`);
+    failed = true;
+    return;
+  }
+  try {
+    const serverResult = spawnSync(serverPath, ['--version'], {
+      cwd: targetDir,
+      encoding: 'utf8',
+      timeout: 20_000
+    });
+    const serverVersion = `${serverResult.stdout || ''}${serverResult.stderr || ''}`;
+    const serverMatch = /build (\d+)/i.exec(serverVersion);
+    const pinned = Number(String(OCR_RUNTIME_RELEASE).replace(/^b/, ''));
+    if (!serverMatch || Number(serverMatch[1]) !== pinned) {
+      console.error(
+        `${label} decision server is build ${serverMatch ? serverMatch[1] : 'unknown'}; expected ${OCR_RUNTIME_RELEASE}.`
+      );
+      failed = true;
+    } else {
+      console.log(`${label} decision server: ${serverPath} (${OCR_RUNTIME_RELEASE})`);
+    }
+  } catch (error) {
+    console.error(`${label} decision server did not start: ${error.message}`);
+    failed = true;
   }
 }
 

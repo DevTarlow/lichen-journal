@@ -1121,6 +1121,8 @@ test('adds a page from a photo without replacing existing words', async () => {
     await expect(page.getByTestId('agent-trace-body')).toContainText(/Read the page/i);
     if (hasJev) {
       await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/Passage 1/);
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/\d\.\d{2}/);
     }
     await expect(page.getByTestId('agent-trace-body')).toContainText(/On this device/i);
 
@@ -1230,6 +1232,35 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
                     detail: '4 passages · second-check reader'
                   },
                   { id: 'heal', label: 'Repaired doubtful lines', detail: '1 re-read line' }
+                ],
+                regions: [
+                  {
+                    index: 0,
+                    status: 'verified',
+                    score: 0.96,
+                    attempts: [{ label: 'original', source: 'jev', score: 0.96 }]
+                  },
+                  {
+                    index: 1,
+                    status: 'needs-review',
+                    score: 0.71,
+                    attempts: [
+                      { label: 'original', source: 'jev', score: 0.42 },
+                      { label: 'levels', source: 'jev', score: 0.71 }
+                    ]
+                  },
+                  {
+                    index: 2,
+                    status: 'needs-review',
+                    score: 0.68,
+                    attempts: [{ label: 'original', source: 'jev', score: 0.68 }]
+                  },
+                  {
+                    index: 3,
+                    status: 'visual',
+                    score: null,
+                    attempts: []
+                  }
                 ]
               }
             }
@@ -1273,6 +1304,10 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
     await page.getByTestId('agent-trace-toggle').click();
     await expect(page.getByTestId('agent-trace-body')).toBeVisible();
     await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/Passage 1/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/0\.96 · verified/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/0\.42 → 0\.71 \(levels\) · needs review/);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/sketch noted/);
 
     await page.getByRole('button', { name: 'Add to journal' }).click();
     await expect(page.getByText(/Page added from photo/)).toBeVisible({ timeout: 20_000 });

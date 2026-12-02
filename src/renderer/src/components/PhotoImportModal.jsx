@@ -222,6 +222,33 @@ export default function PhotoImportModal({
   const traceSteps = useMemo(() => {
     const stages = agent?.trace?.stages || [];
     const steps = stages.map((stage) => ({ label: stage.label, detail: stage.detail }));
+    const traceRegions = Array.isArray(agent?.trace?.regions) ? agent.trace.regions : [];
+    for (const region of traceRegions) {
+      const attempts = Array.isArray(region.attempts) ? region.attempts : [];
+      const scores = attempts
+        .filter((attempt) => Number.isFinite(attempt.score))
+        .map((attempt) => {
+          const val = attempt.score.toFixed(2);
+          return attempt.label && attempt.label !== 'original'
+            ? `${val} (${attempt.label})`
+            : val;
+        });
+      const statusLabel =
+        region.status === 'healed'
+          ? 'repaired'
+          : region.status === 'visual'
+            ? 'sketch noted'
+            : region.status === 'needs-review'
+              ? 'needs review'
+              : 'verified';
+      const detailParts = [];
+      if (scores.length) detailParts.push(scores.join(' → '));
+      detailParts.push(statusLabel);
+      steps.push({
+        label: `Passage ${Number(region.index) + 1}`,
+        detail: detailParts.join(' · ')
+      });
+    }
     if (agent?.trace?.backend) {
       steps.push({
         label: 'On this device',

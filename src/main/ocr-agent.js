@@ -454,7 +454,7 @@ async function runPhotoIntake({
     stages.push({
       id: 'judge',
       label: 'Checked each passage',
-      detail: `${regions.length} passages · ${judgeSource === 'jev' ? 'second-check reader' : 'structural check'}`
+      detail: `${regions.length} ${regions.length === 1 ? 'passage' : 'passages'} · ${judgeSource === 'jev' ? 'second-check reader' : 'structural check'}`
     });
     const repairedCandidates = regions.filter(
       (region) => region.source === 'repaired' || region.source === 'vision'

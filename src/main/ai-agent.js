@@ -50,13 +50,14 @@ function overlapScore(a, b) {
  * the line that shares the most real words with today's entry. The result goes
  * through the same gate, so it can only ever be a stored sentence.
  */
-function pickAnchors(results, { text = '', getEntry, maxLinks = 2 } = {}) {
+function pickAnchors(results, { text = '', getEntry, excludeDate = '', maxLinks = 2 } = {}) {
   const candidates = new Map();
   for (const result of Array.isArray(results) ? results : []) {
     if (
       result &&
       result.tool === 'get_entry_sentences' &&
       typeof result.date === 'string' &&
+      result.date !== excludeDate &&
       Array.isArray(result.sentences) &&
       result.sentences.length
     ) {
@@ -71,7 +72,9 @@ function pickAnchors(results, { text = '', getEntry, maxLinks = 2 } = {}) {
   }
   for (const result of Array.isArray(results) ? results : []) {
     for (const match of (result && result.matches) || []) {
-      if (!match || typeof match.date !== 'string' || candidates.has(match.date)) continue;
+      if (!match || typeof match.date !== 'string' || match.date === excludeDate || candidates.has(match.date)) {
+        continue;
+      }
       let entry = null;
       try {
         entry = getEntry(match.date);
@@ -185,14 +188,28 @@ async function runThreadsAgent({
   );
 
   // Step 2 — run the requested queries locally, read-only, with tight results.
+  // Always exclude today's date from past-entry lookups and sentence fetches so
+  // the 1B planner cannot spend its budget matching the current page to itself.
   const results = [];
   for (const call of plan.calls) {
+    if (
+      call.name === 'get_entry_sentences' &&
+      date &&
+      typeof call.args?.date === 'string' &&
+      call.args.date.trim().slice(0, 10) === date
+    ) {
+      continue;
+    }
+    const callArgs =
+      date && (call.name === 'search_entries_fts' || call.name === 'get_entries_by_tag')
+        ? { ...(call.args || {}), excludeDate: date }
+        : call.args;
     try {
-      const result = callTool(tools, call);
+      const result = callTool(tools, { name: call.name, args: callArgs });
       results.push(result);
       const rows = resultRows(result);
       trace.entriesChecked += rows;
-      trace.tools.push({ name: call.name, args: call.args, rows });
+      trace.tools.push({ name: call.name, args: callArgs, rows });
     } catch (error) {
       trace.tools.push({
         name: call.name,
@@ -205,7 +222,9 @@ async function runThreadsAgent({
   // completely (e.g. an abstract synonym), try concrete words from today's
   // page or a matching vault tag so an obvious echo isn't dropped silently.
   const foundAnyMatch = results.some(
-    (result) => Array.isArray(result.matches) && result.matches.length > 0
+    (result) =>
+      Array.isArray(result.matches) &&
+      result.matches.some((match) => match && match.date && match.date !== date)
   );
   if (plan.calls.length > 0 && !foundAnyMatch) {
     const queryWords = [...new Set(contentTokens(text))].slice(0, 3).join(' ');
@@ -231,10 +250,10 @@ async function runThreadsAgent({
   // The plan usually finds candidate pages by words; a citation needs the
   // numbered sentences of that page. Fetch them deterministically (one extra
   // read-only call) instead of hoping the model planned it.
-  if (!results.some((result) => result.tool === 'get_entry_sentences')) {
+  if (!results.some((result) => result.tool === 'get_entry_sentences' && result.date !== date)) {
     const candidate = results
       .flatMap((result) => (Array.isArray(result.matches) ? result.matches : []))
-      .find((match) => match && match.date);
+      .find((match) => match && match.date && match.date !== date);
     if (candidate) {
       try {
         const extra = callTool(tools, {
@@ -296,7 +315,7 @@ async function runThreadsAgent({
   // If the model named nothing it could back up, use the pages the checks
   // actually returned and let the gate verify their stored lines.
   if (!verified.links.length) {
-    const picked = pickAnchors(results, { text, getEntry });
+    const picked = pickAnchors(results, { text, getEntry, excludeDate: date });
     if (picked.length) {
       const gated = verifyThreads({ links: picked }, { getEntry, excludeDate: date });
       droppedAll.push(...gated.dropped);
