@@ -1,6 +1,6 @@
 # Lichen Journal
 
-> **Status (`v0.1.0-beta`):** Public beta is live on the [Releases page](https://github.com/DevTarlow/lichen-journal/releases/tag/v0.1.0-beta). Everything shipped in this beta is tested and working; improvements will continue ahead of a stable release.
+> **Status (`v0.1.0-beta.2`):** Public beta is live on the [Releases page](https://github.com/DevTarlow/lichen-journal/releases/tag/v0.1.0-beta.2). Everything shipped in this beta is tested and working; improvements will continue ahead of a stable release.
 
 **Private daily writing. Everything stays on your device. No accounts, no cloud, no subscriptions.**
 
@@ -167,20 +167,20 @@ LICHEN_SELFTEST=1 LICHEN_MODEL_DIR="$PWD/models" release/linux-unpacked/lichen-j
 ## Architecture
 
 ```text
-src/main/index.js                  Electron lifecycle, IPC handlers, close-time flush
-src/main/security.js               Session request block, CSP/navigation hardening, offline probe
-src/main/db.js                     SQLite vault (WAL + FTS5), threads persistence, ZIP export, purge
-src/main/ai.js                     node-llama-cpp engine, serialized queue, minP=0 sampling
-src/main/ai-agent.js               Bounded vault Threads loop & anchor matching
-src/main/agent-tools.js            Read-only SQLite/FTS5 tools within prompt token budgets
-src/main/ocr.js                    Bundled llama-mtmd-cli runner with GPU->CPU fallback
-src/main/ocr-agent.js              Parse -> Jev judge -> repair -> V 4.7 vision self-healing loop
-src/main/jev-server.js             Loopback-only (127.0.0.1) llama-server supervisor for Jev
-src/main/model-manager.js          Resumable, byte-capped, SHA-256 verified model downloader
-src/renderer/                      React 19 + Vite UI (Editor, Overview/Threads, PhotoImportModal)
-docs/AGENT_PATTERN.md              Reusable local Jev OCR & grounded SQLite agent guide
-docs/release.md                    Release checklist: build matrix, pre-release checks, signing, and distribution
-docs/RELEASE_NOTES_v0.1.0-beta.md  Beta highlights, first-run model setup, and the Linux artifact checksum
+src/main/index.js                    Electron lifecycle, IPC handlers, close-time flush
+src/main/security.js                 Session request block, CSP/navigation hardening, offline probe
+src/main/db.js                       SQLite vault (WAL + FTS5), threads persistence, ZIP export, purge
+src/main/ai.js                       node-llama-cpp engine, serialized queue, minP=0 sampling
+src/main/ai-agent.js                 Bounded vault Threads loop & anchor matching
+src/main/agent-tools.js              Read-only SQLite/FTS5 tools within prompt token budgets
+src/main/ocr.js                      Bundled llama-mtmd-cli runner with GPU->CPU fallback
+src/main/ocr-agent.js                Parse -> Jev judge -> repair -> V 4.7 vision self-healing loop
+src/main/jev-server.js               Loopback-only (127.0.0.1) llama-server supervisor for Jev
+src/main/model-manager.js            Resumable, byte-capped, SHA-256 verified model downloader
+src/renderer/                        React 19 + Vite UI (Editor, Overview/Threads, PhotoImportModal)
+docs/AGENT_PATTERN.md                Reusable local Jev OCR & grounded SQLite agent guide
+docs/release.md                      Release checklist: build matrix, pre-release checks, signing, and distribution
+docs/RELEASE_NOTES_v0.1.0-beta.2.md  Beta highlights, first-run model setup, and the Linux artifact checksum
 ```
 
 ---
