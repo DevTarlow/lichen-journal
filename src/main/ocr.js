@@ -192,7 +192,7 @@ class OcrEngine extends EventEmitter {
     }
   }
 
-  async recognize({ imagePath, requestId } = {}) {
+  async recognize({ imagePath, requestId, emptyAllowed = false } = {}) {
     this.#ensureReady();
     this.#validateImage(imagePath);
     return this.#execute({
@@ -202,7 +202,8 @@ class OcrEngine extends EventEmitter {
       projectorPath: this.projectorPath,
       prompt: OCR_PROMPT,
       maxTokens: 4096,
-      cleaner: cleanOcrText
+      cleaner: cleanOcrText,
+      emptyAllowed: Boolean(emptyAllowed)
     });
   }
 

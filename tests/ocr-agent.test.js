@@ -249,6 +249,25 @@ describe('photo intake loop', () => {
     expect(result.summary.visualNotes).toBe(1);
   });
 
+  it('describes a sketch-only page with vision without tripping Jev on empty text', async () => {
+    const page = makePage('', [{ top: 60, bottom: 140 }]);
+    const engine = makeEngine({ text: '' });
+    const judge = makeJudge((candidate) => {
+      if (!candidate.trim()) throw new Error('INVALID_TEXT');
+      return 0.95;
+    });
+    const vision = makeVision(['A crescent moon above three small stars.']);
+    const cropStore = makeCropStore();
+
+    const result = await run({ page, engine, judge, vision, cropStore });
+
+    expect(result.trace.judge).toBe('jev');
+    expect(result.notes).toEqual([]);
+    expect(result.regions[0].status).toBe('visual');
+    expect(result.regions[0].visualNote).toBe('A crescent moon above three small stars.');
+    expect(result.summary.visualNotes).toBe(1);
+  });
+
   it('falls back to the structural check without a second-check reader', async () => {
     const page = makePage('one\n~~ ~|\nthree');
     const engine = makeEngine({ text: page.text, cropResults: ['three fixed'] });

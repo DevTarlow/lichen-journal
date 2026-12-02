@@ -198,7 +198,11 @@ async function runPhotoIntake({
   try {
     // Stage 1 — fast parse of the whole page.
     progress('parse', photoReaderCopy.progress.reading);
-    const parsed = await engine.recognize({ imagePath, requestId });
+    const parsed = await engine.recognize({
+      imagePath,
+      requestId,
+      emptyAllowed: visionReady
+    });
     const ocrText = String(parsed && parsed.text ? parsed.text : '').trim();
     const backend = parsed && parsed.backend ? parsed.backend : 'cpu';
     const fallback = Boolean(parsed && parsed.fallback);
@@ -214,6 +218,13 @@ async function runPhotoIntake({
       bands = detectLineBands(bitmap);
     } catch {
       bands = [];
+    }
+    if (!ocrText && !bands.length) {
+      const emptyError = new Error(
+        'No readable text was found. Try a clearer photo or type the page yourself.'
+      );
+      emptyError.code = 'OCR_EMPTY';
+      throw emptyError;
     }
     const aligned = alignTextToBands(lines, bands, {
       width: bitmap.width,
@@ -269,7 +280,7 @@ async function runPhotoIntake({
 
     const scoreOf = async (text, crop, stats) => {
       assertLive();
-      if (judgeSource === 'jev') {
+      if (judgeSource === 'jev' && String(text == null ? '' : text).trim()) {
         let imageDataUrl = '';
         try {
           imageDataUrl = toDataUrl(crop);

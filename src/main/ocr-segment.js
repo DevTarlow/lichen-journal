@@ -212,6 +212,15 @@ function alignTextToBands(lines, bands, options = {}) {
   }
 
   if (!groups.length) {
+    if (safeBands.length) {
+      const grouped = groupBandsIntoParagraphs(safeBands).slice(0, maxRegions);
+      return grouped.map((bandGroup, index) => ({
+        index,
+        text: '',
+        blankBefore: index > 0,
+        box: unionBox(bandGroup, width)
+      }));
+    }
     return [{ index: 0, text: '', blankBefore: true, box: { x: 0, y: 0, width, height } }];
   }
   if (!safeBands.length) {
@@ -235,6 +244,49 @@ function alignTextToBands(lines, bands, options = {}) {
   }
 
   if (safeBands.length > groups.length) {
+    // If there are more bands than read lines, check whether an extra band is
+    // much taller than normal text lines (e.g. a margin sketch or doodle that
+    // OCR skipped) and keep it as its own text-less region.
+    const medianHeight = median(safeBands.map((band) => band.height));
+    const sketchMinHeight = Math.max(40, Math.round(medianHeight * 2.4));
+    const extraCount = safeBands.length - groups.length;
+    const sketchIndices = new Set();
+    for (let index = 0; index < safeBands.length && sketchIndices.size < extraCount; index += 1) {
+      if (safeBands[index].height >= sketchMinHeight) {
+        sketchIndices.add(index);
+      }
+    }
+    if (sketchIndices.size > 0) {
+      const textBands = safeBands.filter((_, index) => !sketchIndices.has(index));
+      const textRanges = partitionRanges(textBands.length, groups.length);
+      const bandToRegion = new Map();
+      groups.forEach((line, groupIndex) => {
+        const [from, to] = textRanges[groupIndex];
+        const slice = textBands.slice(from, to);
+        bandToRegion.set(slice[0], {
+          text: line.text,
+          blankBefore: line.blankBefore,
+          box: unionBox(slice, width)
+        });
+      });
+      const combined = [];
+      for (let index = 0; index < safeBands.length; index += 1) {
+        const band = safeBands[index];
+        if (sketchIndices.has(index)) {
+          combined.push({
+            index: combined.length,
+            text: '',
+            blankBefore: combined.length > 0,
+            box: unionBox([band], width)
+          });
+        } else if (bandToRegion.has(band)) {
+          const item = bandToRegion.get(band);
+          combined.push({ index: combined.length, ...item });
+        }
+      }
+      return combined;
+    }
+
     const ranges = partitionRanges(safeBands.length, groups.length);
     return groups.map((line, index) => {
       const [from, to] = ranges[index];

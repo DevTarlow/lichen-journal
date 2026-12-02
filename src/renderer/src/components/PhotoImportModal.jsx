@@ -36,7 +36,11 @@ function summaryLine(summary) {
     parts.push(`${plural(summary.visualNotes, 'sketch', 'sketches')} noted`);
   }
   if (summary.needsReview) {
-    parts.push(`${plural(summary.needsReview, 'line')} needs your eyes`);
+    parts.push(
+      summary.needsReview === 1
+        ? '1 line needs your eyes'
+        : `${summary.needsReview} lines need your eyes`
+    );
   }
   return parts.join(' · ');
 }
@@ -546,7 +550,7 @@ export default function PhotoImportModal({
               ) : null}
 
               {sketchNotes.length ? (
-                <div className="ocr-visual-notes">
+                <div className="ocr-visual-notes" data-testid="ocr-visual-notes">
                   {sketchNotes.map((region) => (
                     <div key={`sketch-${region.index}`} className="ocr-visual-note">
                       <span className="ocr-visual-note-label">
@@ -556,6 +560,7 @@ export default function PhotoImportModal({
                       <button
                         type="button"
                         className="text-button"
+                        data-testid="ocr-visual-note-add"
                         onClick={() => addSketchCaption(region)}
                         disabled={addedNotes.has(region.index)}
                       >

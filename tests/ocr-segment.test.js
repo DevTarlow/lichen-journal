@@ -127,6 +127,29 @@ describe('text to band alignment', () => {
     expect(regions[2].box).toEqual({ x: 0, y: 70, width: 100, height: 29 });
   });
 
+  it('keeps a tall unaligned sketch band separate from normal text lines', () => {
+    const twoLines = splitOcrText('First line.\nSecond line.');
+    const bands = [
+      { top: 10, bottom: 24, height: 15 },
+      { top: 40, bottom: 130, height: 91 },
+      { top: 150, bottom: 164, height: 15 }
+    ];
+    const regions = alignTextToBands(twoLines, bands, { width: 100, height: 200 });
+    expect(regions).toHaveLength(3);
+    expect(regions[0].text).toBe('First line.');
+    expect(regions[1].text).toBe('');
+    expect(regions[1].box).toEqual({ x: 0, y: 40, width: 100, height: 91 });
+    expect(regions[2].text).toBe('Second line.');
+  });
+
+  it('turns bands into sketch regions when OCR returns no text', () => {
+    const bands = [{ top: 30, bottom: 110, height: 81 }];
+    const regions = alignTextToBands([], bands, { width: 100, height: 200 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0].text).toBe('');
+    expect(regions[0].box).toEqual({ x: 0, y: 30, width: 100, height: 81 });
+  });
+
   it('groups extra lines under their band', () => {
     const moreLines = splitOcrText('a\nb\nc\nd');
     const bands = [
