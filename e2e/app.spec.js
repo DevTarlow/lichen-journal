@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import AdmZip from 'adm-zip';
@@ -500,15 +501,44 @@ test('finds verified threads from the writer\'s own past pages', async () => {
 
     // The trace appears once the bounded loop has planned, queried, and passed
     // the local grounding gate.
-    await expect(card.getByTestId('agent-trace-toggle')).toBeVisible({ timeout: 150_000 });
+    const traceToggle = card.getByTestId('agent-trace-toggle');
+    await expect(traceToggle).toBeVisible({ timeout: 150_000 });
+    await traceToggle.click();
+    await expect(card.getByTestId('agent-trace-body')).toBeVisible();
     await expect(card.getByTestId('agent-trace-body')).toContainText(/Checked the vault/i);
     await expect(card.getByTestId('agent-trace-body')).toContainText(/verified against the vault/i);
+    await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible();
 
     const links = card.getByTestId('threads-links');
     if ((await links.count()) > 0) {
       // Anything shown must be a real stored sentence, never a paraphrase.
       await expect(links).toContainText(/moss|river|rain/i);
       await links.locator('button').first().click();
+      await expect(page.getByLabel('Entry title')).toHaveValue('River before');
+
+      // Return to today and reopen Review: both verified links and trace persist.
+      await page.locator('.entry-row').filter({ hasText: 'River again' }).click();
+      await expect(page.getByLabel('Entry title')).toHaveValue('River again');
+      await page.getByRole('button', { name: 'Review' }).click();
+      await expect(card.getByTestId('threads-links')).toContainText(/moss|river|rain/i);
+      await expect(card.getByTestId('agent-trace-toggle')).toBeVisible();
+      await card.getByTestId('agent-trace-toggle').click();
+      await expect(card.getByTestId('agent-trace-body')).toBeVisible();
+
+      const exportPath = path.join(userDataDir, 'threads-export.zip');
+      await app.evaluate(({ dialog }, destination) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
+      }, exportPath);
+      const exportResult = await page.evaluate(() => window.lichen.vault.exportZip());
+      expect(exportResult.ok).toBe(true);
+      const archive = new AdmZip(exportPath);
+      const exportedMetadata = JSON.parse(archive.readAsText('metadata.json'));
+      expect(exportedMetadata.threads.length).toBeGreaterThan(0);
+      const todayMdEntry = archive
+        .getEntries()
+        .find((item) => item.entryName.endsWith('river-again.md'));
+      expect(todayMdEntry).toBeTruthy();
+      expect(archive.readAsText(todayMdEntry.entryName)).toContain('## Threads');
     } else {
       await expect(card.getByTestId('threads-empty')).toContainText(/echoes this page/i);
     }
@@ -1046,6 +1076,12 @@ test('adds a page from a photo without replacing existing words', async () => {
   vault.close();
 
   const fixture = path.join(ROOT, 'tests', 'fixtures', 'ocr-journal-page.png');
+  const hasJev =
+    fs.existsSync(path.join(ROOT, 'models', 'MiniCPM-OCR-Jev-Q4_K_M.gguf')) &&
+    fs.existsSync(path.join(ROOT, 'models', 'mmproj-model-f16.gguf'));
+  const beforeTemp = new Set(
+    fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('lichen-crop-'))
+  );
   const { app, page, errors } = await launchApp(userDataDir);
   try {
     await app.evaluate(({ dialog }, filePath) => {
@@ -1072,7 +1108,15 @@ test('adds a page from a photo without replacing existing words', async () => {
     await page.getByTestId('agent-trace-toggle').click();
     await expect(page.getByTestId('agent-trace-body')).toBeVisible();
     await expect(page.getByTestId('agent-trace-body')).toContainText(/Read the page/i);
+    if (hasJev) {
+      await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
+    }
     await expect(page.getByTestId('agent-trace-body')).toContainText(/On this device/i);
+
+    const lingering = fs
+      .readdirSync(os.tmpdir())
+      .filter((name) => name.startsWith('lichen-crop-') && !beforeTemp.has(name));
+    expect(lingering).toEqual([]);
 
     await page.getByRole('button', { name: 'Add to journal' }).click();
 
@@ -1083,6 +1127,183 @@ test('adds a page from a photo without replacing existing words', async () => {
     const body = await page.getByLabel('Journal entry').inputValue();
     expect(body).toContain('Existing words.');
     expect(body).toMatch(/LICHEN JOURNAL/i);
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('shows targeted review crops, sketch notes, and trace in photo import', async () => {
+  test.setTimeout(90_000);
+  const userDataDir = makeUserDataDir();
+  const fixture = path.join(ROOT, 'tests', 'fixtures', 'ocr-journal-page.png');
+  const cropDataUrl = `data:image/png;base64,${fs.readFileSync(fixture).toString('base64')}`;
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    await app.evaluate(
+      ({ dialog, ipcMain }, { filePath, sampleCrop }) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+        ipcMain.removeHandler('ocr:status');
+        ipcMain.handle('ocr:status', async () => ({
+          ok: true,
+          data: {
+            state: 'idle',
+            runtimePresent: true,
+            modelPresent: true,
+            projectorPresent: true,
+            backend: 'cpu'
+          }
+        }));
+        ipcMain.removeHandler('ocr:recognize');
+        ipcMain.handle('ocr:recognize', async () => {
+          const text = 'LICHEN JOURNAL\nThe river after ruin.\nMoss and wet stone?';
+          return {
+            ok: true,
+            data: {
+              text,
+              backend: 'cpu',
+              fallback: false,
+              notes: [],
+              summary: {
+                verified: 1,
+                repaired: 1,
+                needsReview: 2,
+                visualNotes: 1,
+                total: 4
+              },
+              regions: [
+                {
+                  index: 0,
+                  text: 'LICHEN JOURNAL',
+                  status: 'verified',
+                  confidence: 0.96,
+                  start: 0,
+                  end: 14
+                },
+                {
+                  index: 1,
+                  text: 'The river after ruin.',
+                  status: 'needs-review',
+                  confidence: 0.42,
+                  start: 15,
+                  end: 36,
+                  cropDataUrl: sampleCrop
+                },
+                {
+                  index: 2,
+                  text: 'Moss and wet stone?',
+                  status: 'needs-review',
+                  confidence: 0.61,
+                  start: 37,
+                  end: 56,
+                  cropDataUrl: sampleCrop
+                },
+                {
+                  index: 3,
+                  text: '',
+                  status: 'visual',
+                  confidence: 0.2,
+                  visualNote: 'A crescent moon sketched beside a fern.'
+                }
+              ],
+              trace: {
+                judge: 'jev',
+                backend: 'cpu',
+                fallback: false,
+                stages: [
+                  { id: 'parse', label: 'Read the page', detail: '56 characters · cpu' },
+                  {
+                    id: 'judge',
+                    label: 'Checked each passage',
+                    detail: '4 passages · second-check reader'
+                  },
+                  { id: 'heal', label: 'Repaired doubtful lines', detail: '1 re-read line' }
+                ]
+              }
+            }
+          };
+        });
+      },
+      { filePath: fixture, sampleCrop: cropDataUrl }
+    );
+
+    await page.getByRole('button', { name: 'Add a page from a photo' }).click();
+    await page.getByRole('button', { name: 'Choose a photo' }).click();
+    await page.getByRole('button', { name: 'Read this page' }).click();
+
+    const summary = page.getByTestId('photo-agent-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText(
+      'Verified 1/4 passages · Auto-repaired 1 doubtful line · 1 sketch noted · 2 lines need your eyes'
+    );
+
+    const reviewRegions = page.getByTestId('ocr-review-region');
+    await expect(reviewRegions).toHaveCount(2);
+    await expect(page.getByTestId('ocr-review-crop')).toHaveCount(2);
+    await expect(page.getByTestId('ocr-review-crop').first()).toBeVisible();
+
+    await reviewRegions.first().click();
+    const textarea = page.getByLabel('Check the words before saving');
+    const selected = await textarea.evaluate((el) =>
+      el.value.slice(el.selectionStart, el.selectionEnd)
+    );
+    expect(selected).toBe('The river after ruin.');
+
+    await textarea.fill('LICHEN JOURNAL\nThe river after rain.\nMoss and wet stone?');
+    await expect(page.getByTestId('ocr-visual-notes')).toContainText(
+      'A crescent moon sketched beside a fern.'
+    );
+    const addSketchBtn = page.getByTestId('ocr-visual-note-add');
+    await addSketchBtn.click();
+    await expect(addSketchBtn).toHaveText('Caption added');
+    await expect(textarea).toHaveValue(/Drawing: A crescent moon sketched beside a fern\./);
+
+    await page.getByTestId('agent-trace-toggle').click();
+    await expect(page.getByTestId('agent-trace-body')).toBeVisible();
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/second-check reader/i);
+
+    await page.getByRole('button', { name: 'Add to journal' }).click();
+    await expect(page.getByText(/Page added from photo/)).toBeVisible({ timeout: 20_000 });
+    const body = await page.getByLabel('Journal entry').inputValue();
+    expect(body).toContain('The river after rain.');
+    expect(body).toContain('Drawing: A crescent moon sketched beside a fern.');
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('shows optional verification and vision assets in vault settings', async () => {
+  test.setTimeout(60_000);
+  const userDataDir = makeUserDataDir();
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    await page.getByRole('button', { name: 'Open vault settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Second checks' })).toBeVisible();
+    for (const id of ['visionProjector', 'jevJudge', 'jevProjector']) {
+      await expect(page.getByTestId(`model-asset-${id}`)).toBeVisible();
+    }
+    if (
+      fs.existsSync(path.join(ROOT, 'models', 'MiniCPM-OCR-Jev-Q4_K_M.gguf')) &&
+      fs.existsSync(path.join(ROOT, 'models', 'mmproj-model-f16.gguf'))
+    ) {
+      await expect(page.getByTestId('model-asset-jevJudge')).toHaveAttribute('data-state', 'ready');
+      await expect(page.getByTestId('model-asset-jevProjector')).toHaveAttribute(
+        'data-state',
+        'ready'
+      );
+    }
+    if (
+      fs.existsSync(path.join(ROOT, 'models', 'MiniCPM-V-4_7-1B-Q4_K_M.gguf')) &&
+      fs.existsSync(path.join(ROOT, 'models', 'mmproj-v47-f16-4x.gguf'))
+    ) {
+      await expect(page.getByTestId('model-asset-visionProjector')).toHaveAttribute(
+        'data-state',
+        'ready'
+      );
+    }
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});

@@ -1188,6 +1188,7 @@ function bootstrap() {
             vault,
             ai,
             ocr,
+            photoIntake,
             modelStore,
             appVersion: app.getVersion()
           });

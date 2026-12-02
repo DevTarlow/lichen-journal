@@ -565,10 +565,13 @@ theme persistence, absolute vault paths, ZIP export, air-gap self-check,
 double-confirmed purge, saving and editing a reflection answer (the answer box,
 success toast, and nested page section), deleting a page after confirmation,
 minimal writing mode, the palette accent frame, the Finish page after-writing
-overview (mood/themes/palette/final, the finished status, and Review opening step
-four with saved data), Preferences (palette, page-turn, reduced motion, the
+overview (mood/themes/palette/final, the finished status, Review opening step
+four with saved data, verified Threads, persisted verification trace, and ZIP
+export), Preferences (palette, page-turn, reduced motion, the
 video-card switch where available, persistence), the privacy page-turn, adding a
-page from a photo into a page that already has words, the first-run model setup
+page from a photo into a page that already has words, the targeted photo review
+strip, sketch notes, and verification trace, the optional verification and
+vision assets in Settings, the first-run model setup
 with journaling after “Not now,” and both the processor fallback and the saved
 compute state after the optional performance question. On headless Linux CI,
 tests launch Electron with `--no-sandbox --disable-gpu --user-data-dir=…` and
@@ -627,7 +630,8 @@ xvfb-run -a env LICHEN_SELFTEST=1 \
 
 With the development models present, the self-test verifies the companion and
 OCR files, SQLite/FTS, ZIP export, one real reflection and its saved answer,
-metadata, palette, one real local OCR read, the network block, and purge/re-init.
+metadata, palette, a local threads check and trace, the photo intake loop, the
+network block, and purge/re-init.
 Without model files it verifies the vault/export/network/purge and runtime, and
 records that the optional model checks were skipped. A packaged release check can
 point at the development models with `LICHEN_MODEL_DIR="$PWD/models"`. It prints
