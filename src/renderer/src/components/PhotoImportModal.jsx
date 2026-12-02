@@ -28,7 +28,7 @@ function plural(count, one, many) {
 
 function summaryLine(summary) {
   if (!summary || !summary.total) return '';
-  const parts = [`Verified ${summary.verified}/${summary.total} passages`];
+  const parts = [`Verified ${summary.verified}/${plural(summary.total, 'passage', 'passages')}`];
   if (summary.repaired) {
     parts.push(`Auto-repaired ${plural(summary.repaired, 'doubtful line', 'doubtful lines')}`);
   }

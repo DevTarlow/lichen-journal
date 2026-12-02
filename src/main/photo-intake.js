@@ -55,7 +55,8 @@ function createPhotoIntake({
       modelPath: paths.jevModel,
       projectorPath: paths.jevProjector,
       computeMode: readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu',
-      threads: readerStatus.threads || 8
+      threads: readerStatus.threads || 8,
+      idleTimeoutMs: 120_000
     });
     return server;
   }
@@ -94,7 +95,11 @@ function createPhotoIntake({
           const baseUrl = await decisionStartup;
           decisionServer.touch();
           const client = createClient({ baseUrl });
-          return client.score(args);
+          try {
+            return await client.score(args);
+          } finally {
+            decisionServer.touch();
+          }
         }
       };
     }
@@ -149,7 +154,10 @@ function createPhotoIntake({
         judge,
         vision,
         toDataUrl,
-        onProgress,
+        onProgress(event) {
+          if (decisionServer) decisionServer.touch();
+          if (typeof onProgress === 'function') onProgress(event);
+        },
         signal,
         requestId
       });
