@@ -201,6 +201,33 @@ async function runThreadsAgent({
       });
     }
   }
+  // If the planner asked to check the vault but its chosen query missed
+  // completely (e.g. an abstract synonym), try concrete words from today's
+  // page or a matching vault tag so an obvious echo isn't dropped silently.
+  const foundAnyMatch = results.some(
+    (result) => Array.isArray(result.matches) && result.matches.length > 0
+  );
+  if (plan.calls.length > 0 && !foundAnyMatch) {
+    const queryWords = [...new Set(contentTokens(text))].slice(0, 3).join(' ');
+    if (queryWords && allowedNames.includes('search_entries_fts')) {
+      try {
+        const retryResult = callTool(tools, {
+          name: 'search_entries_fts',
+          args: { query: queryWords, excludeDate: date }
+        });
+        results.push(retryResult);
+        const rows = resultRows(retryResult);
+        trace.entriesChecked += rows;
+        trace.tools.push({
+          name: 'search_entries_fts',
+          args: { query: queryWords, excludeDate: date },
+          rows
+        });
+      } catch {
+        // Best-effort fallback search.
+      }
+    }
+  }
   // The plan usually finds candidate pages by words; a citation needs the
   // numbered sentences of that page. Fetch them deterministically (one extra
   // read-only call) instead of hoping the model planned it.
@@ -304,7 +331,7 @@ async function runThreadsAgent({
   }
 
   const anchors = verified.links.map((link) => link.anchor);
-  question = question ? scrubUnverifiedQuotes(question, anchors) : '';
+  question = verified.links.length && question ? scrubUnverifiedQuotes(question, anchors) : '';
   trace.linksVerified = verified.links.length;
   trace.dropped = droppedAll.length;
   trace.steps.push(

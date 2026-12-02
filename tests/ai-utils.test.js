@@ -133,6 +133,19 @@ describe('metadata normalization', () => {
     expect(metadata.source).toBe('model');
   });
 
+  it('drops leaked anchor keys and numeric indices when tags use = instead of :', () => {
+    const sentences = ['Sunlight poured across the table.', 'I felt light and grateful.'];
+    const raw =
+      '{"primary_emotion":"light","summary":"Warm morning light.","mood":8,"tags=["grateful","awake","kitchen"], "anchors":[1,2]}';
+    const metadata = normalizeMetadata(raw, 'entry text', sentences);
+    expect(metadata.tags).toEqual(['grateful', 'awake', 'kitchen']);
+    expect(metadata.anchors).toEqual([
+      'Sunlight poured across the table.',
+      'I felt light and grateful.'
+    ]);
+    expect(metadata.source).toBe('model');
+  });
+
   it('maps anchor numbers to sentences and keeps only usable ones', () => {
     const sentences = [
       'The moss by the river was bright after the rain.',

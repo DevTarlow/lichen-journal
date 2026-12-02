@@ -577,7 +577,7 @@ class AiEngine extends EventEmitter {
       const raw = await this.#runPrompt({
         systemPrompt: METADATA_SYSTEM_PROMPT,
         prompt: metadataPrompt(numberedEntry, { anchors: sentences.length }),
-        responsePrefix: '{"mood":',
+        responsePrefix: '{"primary_emotion":"',
         maxTokens: 650,
         temperature: 0.1,
         topP: 0.9,
@@ -587,7 +587,7 @@ class AiEngine extends EventEmitter {
     });
   }
 
-  async moodPalette({ text, requestId, mood = null } = {}) {
+  async moodPalette({ text, requestId, mood = null, emotion = '' } = {}) {
     const entry = truncateForModel(text);
     if (!entry) {
       throw new AiEngineError('EMPTY_ENTRY', 'Write a little before creating a palette.');
@@ -595,8 +595,8 @@ class AiEngine extends EventEmitter {
     return this.#withRequest(requestId, async (signal) => {
       const raw = await this.#runPrompt({
         systemPrompt: PALETTE_SYSTEM_PROMPT,
-        prompt: palettePrompt(entry),
-        responsePrefix: '{"hex_colors":["',
+        prompt: palettePrompt(entry, { mood, emotion }),
+        responsePrefix: '{"vibe_name":"',
         maxTokens: 220,
         temperature: 0.35,
         topP: 0.92,

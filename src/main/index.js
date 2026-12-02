@@ -551,7 +551,8 @@ function registerIpc() {
     const palette = await ai.moodPalette({
       text: safeText,
       requestId: safeRequestId,
-      mood: existing ? existing.mood : null
+      mood: existing ? existing.mood : null,
+      emotion: existing ? existing.primaryEmotion || '' : ''
     });
     const entry = vault.applyPalette(safeDate, palette);
     broadcast('vault:changed', { reason: 'palette', date: safeDate });
@@ -563,13 +564,20 @@ function registerIpc() {
     const safeRequestId = requireRequestId(requestId);
     const safeText = requireText(text, 'Entry text', 2_000_000);
     const existing = ensureEntryFor(safeDate, safeText);
+    const vaultTags = vault
+      .getTags()
+      .map((item) => item && item.name)
+      .filter(Boolean)
+      .slice(0, 12);
     const result = await ai.reflectThreads({
       text: safeText,
       requestId: safeRequestId,
       date: safeDate,
-      metadata: existing
-        ? { primary_emotion: existing.primaryEmotion, tags: existing.tags }
-        : null,
+      metadata: {
+        primary_emotion: existing?.primaryEmotion || null,
+        tags: existing?.tags || [],
+        vaultTags
+      },
       tools: createVaultTools(vault),
       getEntry: (targetDate) => vault.getEntry(targetDate)
     });

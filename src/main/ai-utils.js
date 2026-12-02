@@ -90,18 +90,25 @@ function fieldString(raw, key) {
 }
 
 function looseTags(raw) {
-  const arrayMatch = raw.match(/"tags"\s*:\s*\[([^\]]*)\]/i);
+  const arrayMatch = raw.match(/["']?tags["']?\s*[:=]\s*\[([^\]]*)\]/i);
   const stringMatch =
-    raw.match(/"tags"\s*:\s*"([^"]*)"/i) ||
+    raw.match(/["']?tags["']?\s*[:=]\s*"([^"]*)"/i) ||
     raw.match(/\btags\b\s*[:=]\s*([^\n}]+)/i);
-  const source = arrayMatch ? arrayMatch[1] : stringMatch ? stringMatch[1] : '';
+  let source = arrayMatch ? arrayMatch[1] : stringMatch ? stringMatch[1] : '';
   if (!source) return [];
+  if (!arrayMatch) {
+    source = source.split(/["']?(?:anchors|mood|summary|primary_emotion)["']?\s*[:=]/i)[0];
+  }
   return source
     .split(/[,;|]/)
     .map(trimFieldValue)
     .filter((tag) => {
       if (!tag) return false;
+      if (/^\d+$/.test(tag)) return false;
       const normalized = tag.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!normalized || /^\d+$/.test(normalized) || /^anchors?(?:-\d+)?$/.test(normalized)) {
+        return false;
+      }
       return !FIELD_TAG_NAMES.has(normalized);
     });
 }
@@ -270,7 +277,12 @@ function normalizeMetadata(raw, text, sentences = []) {
         : loose.tags
     ),
     6
-  ).filter((tag) => !FIELD_TAG_NAMES.has(tag));
+  ).filter(
+    (tag) =>
+      !FIELD_TAG_NAMES.has(tag) &&
+      !/^\d+$/.test(tag) &&
+      !/^anchors?(?:-\d+)?$/.test(tag)
+  );
   const mood = clampMood(parsed.mood ?? loose.mood);
   const emotionValue =
     (typeof parsed.primary_emotion === 'string' && parsed.primary_emotion.trim()) ||

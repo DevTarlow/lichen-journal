@@ -212,6 +212,51 @@ describe('threads agent', () => {
     expect(result.links).toHaveLength(1);
   });
 
+  it('falls back to concrete entry words when the planned search returns nothing', async () => {
+    const missThenHitTools = [
+      {
+        name: 'search_entries_fts',
+        description: 'Search past entries',
+        parameters: { type: 'object', properties: { query: { type: 'string' } } },
+        run(args) {
+          if (args.query === 'relaxation') {
+            return { tool: 'search_entries_fts', query: args.query, matches: [] };
+          }
+          return {
+            tool: 'search_entries_fts',
+            query: args.query,
+            matches: [{ date: '2026-10-02', title: 'Slow river', snippet: 'river', mood: 6 }]
+          };
+        }
+      },
+      {
+        name: 'get_entry_sentences',
+        description: 'Read one past entry sentence by sentence',
+        parameters: { type: 'object', properties: { date: { type: 'string' } } },
+        run(args) {
+          return {
+            tool: 'get_entry_sentences',
+            date: args.date,
+            sentences: [{ index: 1, text: 'I walked to the river.' }]
+          };
+        }
+      }
+    ];
+    const missPlan = JSON.stringify({
+      calls: [{ tool: 'search_entries_fts', args: { query: 'relaxation', excludeDate: '2026-11-03' } }]
+    });
+    const { run } = runner([missPlan, SYNTH]);
+    const result = await run({ tools: missThenHitTools });
+
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0].date).toBe('2026-10-02');
+    expect(result.trace.tools.map((item) => item.name)).toEqual([
+      'search_entries_fts',
+      'search_entries_fts',
+      'get_entry_sentences'
+    ]);
+  });
+
   it('caps the plan at two tool calls', async () => {
     const tooMany = JSON.stringify({
       calls: [
