@@ -31,6 +31,7 @@ const {
 } = require('./ocr-utils');
 const { ModelStore, ModelManagerError } = require('./model-manager');
 const { createPhotoIntake } = require('./photo-intake');
+const { createVaultTools } = require('./agent-tools');
 const { DOWNLOADABLE_MODELS } = require('./model-catalog');
 const { model: modelCopy } = require('./copy');
 const {
@@ -555,6 +556,34 @@ function registerIpc() {
     const entry = vault.applyPalette(safeDate, palette);
     broadcast('vault:changed', { reason: 'palette', date: safeDate });
     return { palette, entry };
+  });
+
+  handle('ai:threads', async ({ date, text, requestId }) => {
+    const safeDate = requireDate(date);
+    const safeRequestId = requireRequestId(requestId);
+    const safeText = requireText(text, 'Entry text', 2_000_000);
+    const existing = ensureEntryFor(safeDate, safeText);
+    const result = await ai.threads({
+      text: safeText,
+      requestId: safeRequestId,
+      date: safeDate,
+      metadata: existing
+        ? { primary_emotion: existing.primaryEmotion, tags: existing.tags }
+        : null,
+      tools: createVaultTools(vault),
+      getEntry: (targetDate) => vault.getEntry(targetDate)
+    });
+    let entry = existing;
+    if (result.links.length > 0) {
+      vault.saveThreads(safeDate, {
+        question: result.question,
+        links: result.links,
+        trace: result.trace
+      });
+      entry = vault.getEntry(safeDate);
+      broadcast('vault:changed', { reason: 'threads', date: safeDate });
+    }
+    return { ...result, entry };
   });
 
   handle('model:status', async () => (modelStore ? modelStore.getStatus() : null));

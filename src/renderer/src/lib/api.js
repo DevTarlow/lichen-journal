@@ -101,6 +101,8 @@ export const api = {
       call(() => bridge().ai.extractMetadata(requestId, date, text)),
     moodPalette: (requestId, date, text) =>
       call(() => bridge().ai.moodPalette(requestId, date, text)),
+    threads: (requestId, date, text) =>
+      call(() => bridge().ai.threads(requestId, date, text)),
     cancel: (requestId) => call(() => bridge().ai.cancel(requestId)),
     reload: () => call(() => bridge().ai.reload()),
     onStatus: (callback) => bridge().ai.onStatus(callback),

@@ -86,6 +86,7 @@ const api = {
       invoke('ai:extract-metadata', { requestId, date, text }),
     moodPalette: (requestId, date, text) =>
       invoke('ai:mood-palette', { requestId, date, text }),
+    threads: (requestId, date, text) => invoke('ai:threads', { requestId, date, text }),
     cancel: (requestId) => invoke('ai:cancel', { requestId }),
     reload: () => invoke('ai:reload'),
     onStatus: (callback) => subscribe('ai:status', callback),

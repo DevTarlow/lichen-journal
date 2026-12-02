@@ -5,7 +5,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const archiver = require('archiver');
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const MAX_TITLE_LENGTH = 300;
 const MAX_BODY_LENGTH = 2_000_000;
 const MAX_QUERY_LENGTH = 500;
@@ -156,6 +156,26 @@ function markdownForEntry(entry) {
     }
   }
 
+  const threads = entry.threads && Array.isArray(entry.threads.links) ? entry.threads.links : [];
+  if (threads.length > 0) {
+    lines.push('## Threads', '');
+    if (entry.threads.question) {
+      lines.push(
+        String(entry.threads.question)
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n'),
+        ''
+      );
+    }
+    for (const link of threads) {
+      const note = link.note ? ` — ${link.note}` : '';
+      lines.push(`- ${link.date}: ${link.anchor}${note}`);
+    }
+    lines.push('');
+  }
+
   return `${lines.join('\n')}\n`;
 }
 
@@ -277,8 +297,23 @@ CREATE TABLE IF NOT EXISTS reflections (
   UNIQUE (entry_id, question)
 );
 
+CREATE TABLE IF NOT EXISTS threads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_date TEXT NOT NULL REFERENCES entries(date) ON DELETE CASCADE,
+  target_date TEXT NOT NULL REFERENCES entries(date) ON DELETE CASCADE,
+  anchor_sentence TEXT NOT NULL,
+  note TEXT,
+  provenance TEXT NOT NULL DEFAULT 'model',
+  question TEXT,
+  trace_json TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (source_date, target_date, anchor_sentence)
+);
+
 CREATE INDEX IF NOT EXISTS idx_entries_date ON entries(date DESC);
 CREATE INDEX IF NOT EXISTS idx_entry_tags_tag ON entry_tags(tag_id);
+CREATE INDEX IF NOT EXISTS idx_threads_source ON threads(source_date);
+CREATE INDEX IF NOT EXISTS idx_threads_target ON threads(target_date);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(
   title,
@@ -454,7 +489,36 @@ class Vault {
     return map;
   }
 
-  #mapEntry(row, tags = [], reflections = []) {
+  #threadsFor(entryIds) {
+    const map = new Map();
+    if (!entryIds.length) return map;
+    const placeholders = entryIds.map(() => '?').join(', ');
+    const rows = this.#conn()
+      .prepare(
+        `SELECT source_date AS sourceDate, target_date AS targetDate,
+                anchor_sentence AS anchor, note, provenance, question
+         FROM threads
+         WHERE source_date IN (${placeholders})
+         ORDER BY id ASC`
+      )
+      .all(...entryIds);
+    for (const row of rows) {
+      if (!map.has(row.sourceDate)) {
+        map.set(row.sourceDate, { question: row.question || '', links: [] });
+      }
+      const group = map.get(row.sourceDate);
+      if (!group.question && row.question) group.question = row.question;
+      group.links.push({
+        date: row.targetDate,
+        anchor: row.anchor,
+        note: row.note || '',
+        provenance: row.provenance === 'model' ? 'model' : 'model'
+      });
+    }
+    return map;
+  }
+
+  #mapEntry(row, tags = [], reflections = [], threads = null) {
     const companion = readCompanion(row.companion_json);
     return {
       id: row.id,
@@ -470,6 +534,7 @@ class Vault {
       anchors: companion.anchors,
       metadataSource: companion.metadataSource,
       paletteSource: companion.paletteSource,
+      threads: threads || { question: '', links: [] },
       wordCount: row.word_count,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -507,7 +572,8 @@ class Vault {
     if (!row) return null;
     const tags = this.#entryTagsFor([row.id]).get(row.id) || [];
     const reflections = this.#reflectionsFor([row.id]).get(row.id) || [];
-    return this.#mapEntry(row, tags, reflections);
+    const threads = this.#threadsFor([row.date]).get(row.date) || null;
+    return this.#mapEntry(row, tags, reflections, threads);
   }
 
   listEntries({ limit = DEFAULT_LIST_LIMIT, offset = 0, from = null, to = null } = {}) {
@@ -694,6 +760,10 @@ class Vault {
     if (!existing) throw new VaultError('ENTRY_NOT_FOUND', 'There is no entry for that date yet.');
 
     db.transaction(() => {
+      db.prepare('DELETE FROM threads WHERE source_date = ? OR target_date = ?').run(
+        safeDate,
+        safeDate
+      );
       db.prepare('DELETE FROM entries WHERE id = ?').run(existing.id);
       db.prepare(
         'DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM entry_tags)'
@@ -867,6 +937,94 @@ class Vault {
     return { date: row.date, reflection: row.reflection };
   }
 
+  saveThreads(date, { question = '', links = [], trace = null } = {}) {
+    const safeDate = assertValidDate(date);
+    const db = this.#conn();
+    const source = db.prepare('SELECT id FROM entries WHERE date = ?').get(safeDate);
+    if (!source) {
+      throw new VaultError('ENTRY_NOT_FOUND', 'There is no entry for that date yet.');
+    }
+    const safeQuestion = Array.from(String(question || '').trim())
+      .slice(0, MAX_REFLECTION_LENGTH)
+      .join('');
+    const safeTrace = trace
+      ? JSON.stringify(trace).slice(0, 4000)
+      : null;
+    const rows = [];
+    for (const link of Array.isArray(links) ? links : []) {
+      if (!link || typeof link.date !== 'string') continue;
+      const targetDate = assertValidDate(link.date);
+      if (targetDate === safeDate) continue;
+      // The gatekeeper already checked this; skip a dangling date instead of
+      // letting a foreign-key error break the save.
+      if (!db.prepare('SELECT id FROM entries WHERE date = ?').get(targetDate)) continue;
+      const anchor = Array.from(
+        String(link.anchor || '').replace(/\s+/g, ' ').trim()
+      )
+        .slice(0, 240)
+        .join('');
+      if (!anchor) continue;
+      const note = Array.from(String(link.note || '').replace(/\s+/g, ' ').trim())
+        .slice(0, 240)
+        .join('');
+      if (rows.some((row) => row.targetDate === targetDate && row.anchor === anchor)) {
+        continue;
+      }
+      rows.push({ targetDate, anchor, note });
+      if (rows.length >= 2) break;
+    }
+    const now = new Date().toISOString();
+    db.transaction(() => {
+      db.prepare('DELETE FROM threads WHERE source_date = ?').run(safeDate);
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO threads
+           (source_date, target_date, anchor_sentence, note, provenance, question, trace_json, created_at)
+         VALUES (?, ?, ?, ?, 'model', ?, ?, ?)`
+      );
+      for (const row of rows) {
+        insert.run(
+          safeDate,
+          row.targetDate,
+          row.anchor,
+          row.note || null,
+          safeQuestion || null,
+          safeTrace,
+          now
+        );
+      }
+    })();
+    return this.getThreads(safeDate);
+  }
+
+  getThreads(date) {
+    const safeDate = assertValidDate(date);
+    const rows = this.#conn()
+      .prepare(
+        `SELECT target_date AS targetDate, anchor_sentence AS anchor, note, provenance, question
+         FROM threads
+         WHERE source_date = ?
+         ORDER BY id ASC`
+      )
+      .all(safeDate);
+    return {
+      question: (rows[0] && rows[0].question) || '',
+      links: rows.map((row) => ({
+        date: row.targetDate,
+        anchor: row.anchor,
+        note: row.note || '',
+        provenance: 'model'
+      }))
+    };
+  }
+
+  deleteThreadsFor(date) {
+    const safeDate = assertValidDate(date);
+    const result = this.#conn()
+      .prepare('DELETE FROM threads WHERE source_date = ? OR target_date = ?')
+      .run(safeDate, safeDate);
+    return { deleted: result.changes > 0, date: safeDate };
+  }
+
   getStats() {
     const row = this.#conn()
       .prepare(
@@ -906,8 +1064,14 @@ class Vault {
     const rows = this.#conn().prepare('SELECT * FROM entries ORDER BY date ASC').all();
     const tagMap = this.#entryTagsFor(rows.map((row) => row.id));
     const reflectionMap = this.#reflectionsFor(rows.map((row) => row.id));
+    const threadMap = this.#threadsFor(rows.map((row) => row.date));
     return rows.map((row) =>
-      this.#mapEntry(row, tagMap.get(row.id) || [], reflectionMap.get(row.id) || [])
+      this.#mapEntry(
+        row,
+        tagMap.get(row.id) || [],
+        reflectionMap.get(row.id) || [],
+        threadMap.get(row.date) || null
+      )
     );
   }
 
@@ -922,6 +1086,20 @@ class Vault {
     const exportedAt = new Date().toISOString();
 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const threads = [];
+    for (const entry of entries) {
+      const group = entry.threads || { question: '', links: [] };
+      for (const link of group.links || []) {
+        threads.push({
+          source_date: entry.date,
+          target_date: link.date,
+          anchor_sentence: link.anchor,
+          note: link.note || '',
+          provenance: link.provenance || 'model',
+          question: group.question || ''
+        });
+      }
+    }
     const metadata = {
       format: 'lichen-journal-vault',
       formatVersion: 1,
@@ -929,7 +1107,8 @@ class Vault {
       exportedAt,
       stats,
       tags,
-      entries
+      entries,
+      threads
     };
     const readme = [
       'Lichen Journal vault export',
@@ -941,7 +1120,7 @@ class Vault {
       '',
       'Each files in entries/ is a plain Markdown journal entry with YAML frontmatter.',
       'metadata.json contains the complete machine-readable vault, including tags,',
-      'summaries, reflection answers, and mood palettes.',
+      'summaries, reflection answers, mood palettes, and verified past-page links.',
       '',
       'This archive was created locally by Lichen Journal. It never left your machine.',
       ''
@@ -1014,6 +1193,7 @@ class Vault {
           DROP TRIGGER IF EXISTS entries_fts_ad;
           DROP TRIGGER IF EXISTS entries_fts_au;
           DROP TABLE IF EXISTS entries_fts;
+          DROP TABLE IF EXISTS threads;
           DROP TABLE IF EXISTS reflections;
           DROP TABLE IF EXISTS entry_tags;
           DROP TABLE IF EXISTS tags;

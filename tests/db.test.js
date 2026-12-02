@@ -473,7 +473,7 @@ describe('schema migration', () => {
       expect(answered.reflections).toHaveLength(1);
 
       const version = new Database(dbPath, { readonly: true });
-      expect(version.pragma('user_version', { simple: true })).toBe(3);
+      expect(version.pragma('user_version', { simple: true })).toBe(4);
       version.close();
     } finally {
       migrated.close();
