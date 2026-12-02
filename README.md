@@ -6,6 +6,8 @@
 
 Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and OpenBMB's on-device MiniCPM models. It pairs fast offline writing and search with a quiet local companion that reflects on your entries, reads handwritten pages from photos, and verifies every past-page link against your own vault.
 
+▶ **[Watch the 2-minute demo on YouTube](https://youtu.be/97S5Rl7sMcU)** — air-gap privacy check, Self-Healing Photo Intake (`MiniCPM-OCR 1.0` + `Jev` + `V 4.7`), and Grounded Past Echoes (`MiniCPM-V 4.7 1B` + SQLite FTS5) running live on an RTX 3060.
+
 ![Lichen Journal, light theme](screenshots/lichen-light.png)
 
 <p align="center">
