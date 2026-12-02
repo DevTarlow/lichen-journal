@@ -85,6 +85,69 @@ afterEach(async () => {
 });
 
 describe('model store', () => {
+  it('keeps optional assets out of the setup total and download-all', async () => {
+    const required = Buffer.from('required-'.repeat(200));
+    const optional = Buffer.from('optional-'.repeat(200));
+    const base = await startServer({
+      '/required.bin': required,
+      '/optional.bin': optional
+    });
+    const modelDir = makeTempDir();
+    const store = new ModelStore({
+      modelDir,
+      assets: [
+        makeAsset('required', required, `${base}/required.bin`),
+        makeAsset('optional', optional, `${base}/optional.bin`, { optional: true })
+      ]
+    });
+
+    const initial = store.getStatus();
+    expect(initial.assets.optional.optional).toBe(true);
+    expect(initial.assets.required.optional).toBe(false);
+    expect(initial.totalBytes).toBe(required.length);
+
+    const status = await store.downloadAll();
+    expect(status.assets.required.state).toBe('ready');
+    expect(status.assets.optional.state).toBe('missing');
+    expect(status.requiredReady).toBe(true);
+    expect(status.allReady).toBe(true);
+    expect(status.progress).toBe(100);
+
+    const single = await store.download('optional');
+    expect(single.state).toBe('ready');
+  });
+
+  it('reports verification and vision readiness from their optional pairs', () => {
+    const modelDir = makeTempDir();
+    const write = (name, text) => fs.writeFileSync(path.join(modelDir, name), text);
+    write('companion.bin', 'companion');
+    write('visionProjector.bin', 'vision');
+    const store = new ModelStore({
+      modelDir,
+      assets: [
+        makeAsset('companion', Buffer.from('companion'), 'https://example.invalid/1'),
+        makeAsset('visionProjector', Buffer.from('vision'), 'https://example.invalid/2', {
+          optional: true
+        }),
+        makeAsset('jevJudge', Buffer.from('judge'), 'https://example.invalid/3', {
+          optional: true
+        }),
+        makeAsset('jevProjector', Buffer.from('projector'), 'https://example.invalid/4', {
+          optional: true
+        })
+      ]
+    });
+
+    const visionOnly = store.getStatus();
+    expect(visionOnly.visionReady).toBe(true);
+    expect(visionOnly.verificationReady).toBe(false);
+
+    write('jevJudge.bin', 'judge');
+    expect(store.getStatus().verificationReady).toBe(false);
+    write('jevProjector.bin', 'projector');
+    expect(store.getStatus().verificationReady).toBe(true);
+  });
+
   it('downloads and verifies an asset atomically', async () => {
     const data = Buffer.from('model-data-'.repeat(200));
     const base = await startServer({ '/asset.bin': data });

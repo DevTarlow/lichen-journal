@@ -254,6 +254,7 @@ function modelFacts() {
 
 function ocrFacts() {
   const status = ocr ? ocr.getStatus() : {};
+  const models = modelStore ? modelStore.getStatus() : null;
   return {
     ocrModelPath: status.modelPath || '',
     ocrProjectorPath: status.projectorPath || '',
@@ -261,6 +262,11 @@ function ocrFacts() {
     ocrModelPresent: Boolean(status.modelPresent),
     ocrProjectorPresent: Boolean(status.projectorPresent),
     ocrRuntimePresent: Boolean(status.runtimePresent),
+    visionProjectorPath: modelStore ? modelStore.getActivePath('visionProjector') : '',
+    jevModelPath: modelStore ? modelStore.getActivePath('jevJudge') : '',
+    jevProjectorPath: modelStore ? modelStore.getActivePath('jevProjector') : '',
+    verificationReady: Boolean(models && models.verificationReady),
+    visionReady: Boolean(models && models.visionReady),
     ocrStatus: status
   };
 }

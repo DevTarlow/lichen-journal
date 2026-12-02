@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { model, companion, photoReader } from '../src/main/copy.js';
-import { COMPANION_MODEL, OCR_MODEL, OCR_PROJECTOR } from '../src/main/model-catalog.js';
+import {
+  COMPANION_MODEL,
+  OCR_MODEL,
+  OCR_PROJECTOR,
+  VISION_PROJECTOR,
+  JEV_MODEL,
+  JEV_PROJECTOR
+} from '../src/main/model-catalog.js';
 
 // Product-internal words that should never reach a writer through the
 // interface. Model names and file paths stay in the catalog and the logs.
@@ -35,5 +42,8 @@ describe('user-facing copy', () => {
     expect(COMPANION_MODEL.label).toBe(model.labels.companion);
     expect(OCR_MODEL.label).toBe(model.labels.photoReader);
     expect(OCR_PROJECTOR.label).toBe(model.labels.photoReaderSupport);
+    expect(VISION_PROJECTOR.label).toBe(model.labels.photoReaderVision);
+    expect(JEV_MODEL.label).toBe(model.labels.verificationReader);
+    expect(JEV_PROJECTOR.label).toBe(model.labels.verificationReaderSupport);
   });
 });

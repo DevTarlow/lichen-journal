@@ -482,9 +482,22 @@ export default function SettingsModal({
               onCopy={handleCopy}
             />
             <PathRow label="Photo reader runtime" value={info?.ocrRuntimePath} onCopy={handleCopy} />
+            <PathRow
+              label="Page vision support"
+              value={info?.visionProjectorPath}
+              onCopy={handleCopy}
+            />
             <ModelAssetList
               status={modelStatus}
               assetIds={['ocrModel', 'ocrProjector']}
+              onDownload={onDownloadAsset}
+              onCancel={onCancelModel}
+              onImportFile={onImportModelFile}
+              compact
+            />
+            <ModelAssetList
+              status={modelStatus}
+              assetIds={['visionProjector']}
               onDownload={onDownloadAsset}
               onCancel={onCancelModel}
               onImportFile={onImportModelFile}
@@ -503,6 +516,40 @@ export default function SettingsModal({
               journaling and the companion still work; download it here when you are
               ready.
             </p>
+          </section>
+
+          <section className="settings-section" aria-labelledby="verification-heading">
+            <div className="settings-section-head">
+              <h3 id="verification-heading">
+                <CheckIcon size={15} />
+                Second checks
+              </h3>
+            </div>
+            <p className="settings-copy">
+              Optional extras that let the photo reader check its own work: a small
+              verification reader scores each passage against the photo, and any line
+              that stays doubtful is shown to you with its own crop of the page.
+              Without them, a page is still read once and every doubtful line is
+              still shown for you to fix.
+            </p>
+            <PathRow
+              label="Second-check reader"
+              value={info?.jevModelPath}
+              onCopy={handleCopy}
+            />
+            <PathRow
+              label="Second-check reader support"
+              value={info?.jevProjectorPath}
+              onCopy={handleCopy}
+            />
+            <ModelAssetList
+              status={modelStatus}
+              assetIds={['jevJudge', 'jevProjector']}
+              onDownload={onDownloadAsset}
+              onCancel={onCancelModel}
+              onImportFile={onImportModelFile}
+              compact
+            />
           </section>
 
           <section className="settings-section" aria-labelledby="security-heading">

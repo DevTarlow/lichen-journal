@@ -14,9 +14,13 @@ let failed = false;
 
 for (const model of DOWNLOADABLE_MODELS) {
   const modelPath = path.join(modelsDir, model.file);
-  console.log(`\n${model.file}`);
+  console.log(`\n${model.file}${model.optional ? ' (optional)' : ''}`);
 
   if (!fs.existsSync(modelPath)) {
+    if (model.optional) {
+      console.log('  Not installed. Optional; skipped.');
+      continue;
+    }
     console.error(`Missing model: ${modelPath}`);
     console.error('Run "npm run model:fetch" or copy the GGUF there manually.');
     failed = true;

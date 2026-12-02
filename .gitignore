@@ -8,6 +8,7 @@ test-results/
 playwright-report/
 coverage/
 models/*.gguf
+models/*.gguf.sha256
 *.log
 .DS_Store
 

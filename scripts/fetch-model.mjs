@@ -82,8 +82,21 @@ async function fetchModel(model) {
 
 async function main() {
   fs.mkdirSync(modelsDir, { recursive: true });
+  const includeOptional =
+    process.argv.includes('--all') || process.argv.includes('--optional');
   for (const model of DOWNLOADABLE_MODELS) {
+    if (model.optional && !includeOptional) continue;
     await fetchModel(model);
+  }
+  if (!includeOptional) {
+    const skipped = DOWNLOADABLE_MODELS.filter((model) => model.optional);
+    if (skipped.length) {
+      console.log(
+        `Optional assets not fetched (${skipped
+          .map((model) => model.id)
+          .join(', ')}). Run "npm run model:fetch -- --all" to add them.`
+      );
+    }
   }
 }
 

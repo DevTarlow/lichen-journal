@@ -20,6 +20,8 @@ Their licenses remain in effect.
 | MiniCPM-V 4.7 1B | Q4_K_M GGUF (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-V-4.7-1B |
 | MiniCPM-V 4.7 GGUF quantization | Q4_K_M (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf |
 | MiniCPM-OCR 1.0 | Q4_K_M GGUF + 4x projector (downloaded) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-OCR-1.0 |
+| MiniCPM-V 4.7 vision projector | F16 4x projector (downloaded, optional) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf |
+| MiniCPM-OCR Jev | Q4_K_M decision model + F16 projector (downloaded, optional) | Apache-2.0 | https://huggingface.co/openbmb/MiniCPM-OCR-Jev |
 
 ## Model attribution
 
@@ -40,6 +42,12 @@ b11901 processor builds plus Vulkan builds on Windows/Linux x64, all MIT
 licensed, used only for local photo OCR.
 See <https://huggingface.co/openbmb/MiniCPM-OCR-1.0> and
 <https://github.com/ggml-org/llama.cpp>.
+
+MiniCPM-OCR Jev was developed by OpenBMB and is Apache-2.0 as well. Its decision
+model and vision projector are optional downloads; they are served locally by the
+same bundled llama.cpp `llama-server` binary, bound to `127.0.0.1`, and are used
+only to check a page reading against the page image. See
+<https://huggingface.co/openbmb/MiniCPM-OCR-Jev>.
 
 ## Full license texts
 

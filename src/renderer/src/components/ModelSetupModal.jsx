@@ -161,7 +161,11 @@ export default function ModelSetupModal({
 
   if (!open) return null;
 
-  const assets = status?.assets ? Object.values(status.assets) : [];
+  // First-run setup covers only the required assets. The optional
+  // second-check and page-vision files are added later from Settings.
+  const assets = status?.assets
+    ? Object.values(status.assets).filter((asset) => !asset.optional)
+    : [];
   const missing = assets.filter((asset) => asset.state !== 'ready');
   const progress = Math.max(0, Math.min(100, Number(status?.progress) || 0));
   const primaryLabel = !allReady
@@ -320,6 +324,7 @@ export default function ModelSetupModal({
               </div>
               <ModelAssetList
                 status={status}
+                assetIds={assets.map((asset) => asset.id)}
                 showFile={false}
                 onDownload={(assetId) => run(() => onDownload(assetId))}
                 onCancel={onCancel}

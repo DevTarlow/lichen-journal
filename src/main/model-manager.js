@@ -108,6 +108,7 @@ class ModelStore extends EventEmitter {
       id: asset.id,
       label: asset.label,
       file: asset.file,
+      optional: Boolean(asset.optional),
       expectedBytes: asset.bytes,
       bytes,
       partBytes: part.bytes,
@@ -141,18 +142,27 @@ class ModelStore extends EventEmitter {
     const assets = {};
     for (const asset of this.assets) assets[asset.id] = this.#assetStatus(asset);
 
-    const totalBytes = this.assets.reduce((sum, asset) => sum + asset.bytes, 0);
-    const downloadedBytes = Object.values(assets).reduce(
-      (sum, asset) => sum + asset.bytesDownloaded,
+    // Setup progress tracks only the assets first-run setup downloads. Optional
+    // verification and vision assets are fetched one at a time from Settings so
+    // they never inflate the setup total or block readiness.
+    const required = this.assets.filter((asset) => !asset.optional);
+    const totalBytes = required.reduce((sum, asset) => sum + asset.bytes, 0);
+    const downloadedBytes = required.reduce(
+      (sum, asset) => sum + assets[asset.id].bytesDownloaded,
       0
     );
-    const ocrReady = Boolean(assets.ocrModel?.state === 'ready' && assets.ocrProjector?.state === 'ready');
+    const ready = (id) => Boolean(assets[id] && assets[id].state === 'ready');
+    const ocrReady = ready('ocrModel') && ready('ocrProjector');
+    const requiredReady = required.every((asset) => ready(asset.id));
     return {
       modelDir: this.modelDir,
       assets,
-      companionReady: assets.companion?.state === 'ready',
+      companionReady: ready('companion'),
       ocrReady,
-      allReady: this.assets.every((asset) => assets[asset.id].state === 'ready'),
+      verificationReady: ready('jevJudge') && ready('jevProjector'),
+      visionReady: ready('companion') && ready('visionProjector'),
+      requiredReady,
+      allReady: requiredReady,
       downloading: this.active?.assetId || null,
       busy: Boolean(this.active || this.batchActive || this.importing.size),
       totalBytes,
@@ -431,6 +441,7 @@ class ModelStore extends EventEmitter {
     try {
       for (const asset of this.assets) {
         if (this.disposed) break;
+        if (asset.optional) continue;
         if (this.#assetStatus(asset).state === 'ready') continue;
         try {
           await this.#runDownload(asset.id);

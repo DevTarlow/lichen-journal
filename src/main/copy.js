@@ -8,7 +8,10 @@
 const MODEL_LABELS = Object.freeze({
   companion: 'Companion',
   photoReader: 'Photo reader',
-  photoReaderSupport: 'Photo reader support'
+  photoReaderSupport: 'Photo reader support',
+  photoReaderVision: 'Page vision support',
+  verificationReader: 'Second-check reader',
+  verificationReaderSupport: 'Second-check reader support'
 });
 
 const model = Object.freeze({
@@ -65,6 +68,14 @@ const photoReader = Object.freeze({
     runtimeStart:
       'The photo reader could not start. Try again, or reinstall Lichen Journal if it keeps happening.',
     readFailed: 'The photo reader could not read this photo. Try a clearer or smaller photo.'
+  }),
+  notes: Object.freeze({
+    validationMissing:
+      'The second-check reader is not installed, so this page was checked once. You can add it later in Settings.',
+    validationUnavailable:
+      'The second-check reader could not start, so this page was checked once.',
+    visionMissing:
+      'Low-confidence lines were not re-read with the page vision reader because its support file is not installed.'
   })
 });
 

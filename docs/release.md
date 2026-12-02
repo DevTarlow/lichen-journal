@@ -74,10 +74,16 @@ verifies size and SHA-256 before use. The URLs and hashes live in
 without updating `models/README.md`, `THIRD_PARTY_NOTICES.md`, and the packaged
 self-test expectations.
 
+Three assets are required and three are optional (the second-check reader and
+its projector, plus the MiniCPM-V 4.7 vision projector). First-run setup only
+downloads the required three; the optional ones are fetched one at a time from
+Settings and are never needed for journaling.
+
 For development and smoke tests, populate `models/` with:
 
 ```bash
 npm run model:fetch
+npm run model:fetch -- --all   # optional verification and vision assets
 npm run model:verify
 ```
 

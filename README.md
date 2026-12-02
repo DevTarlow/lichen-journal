@@ -118,10 +118,12 @@ at a time — all running on the same machine, with no accounts and no cloud.
 
 - Windows 10/11 (x64), macOS 12+ (Intel or Apple Silicon), or Linux x64.
 - 6 GB RAM minimum; 8 GB recommended. The companion uses roughly 0.8 GB while
-  loaded, and a photo read adds roughly 1.4 GB in a separate process.
+  loaded, and a photo read adds roughly 1.4 GB in a separate process. The
+  optional second-check reader adds roughly 1.5 GB while a page is checked.
 - About 0.6 GB for the application itself on Windows/Linux x64 (the video-card
-  runtimes add roughly 100 MB), plus about 2.0 GB for the downloaded model files
-  (first run or Settings).
+  runtimes add roughly 100 MB), plus about 2.1 GB for the required downloaded
+  model files (first run or Settings) and up to about 2.9 GB more for the
+  optional verification and vision files.
 - Internet is needed once to download the models. After that, the app works
   without a connection; photo pages also need their model files downloaded.
 
@@ -153,20 +155,32 @@ npm run smoke:ai:gpu     # Companion smoke on a host with a working video card
 npm run smoke:ocr        # Direct OCR smoke test on tests/fixtures/ocr-journal-page.png
 npm run screenshots      # Rebuild and refresh screenshots/*.png from the current UI
 npm run selftest         # Electron end-to-end vault/AI/OCR/export/purge self-test
-npm run model:verify     # Verify the three development GGUF files
+npm run model:verify     # Verify the development GGUF files that are present
 npm run ocr:runtime:fetch   # Download the pinned processor and video-card OCR runtimes
 npm run ocr:runtime:verify  # Verify the bundled OCR runtimes start
 ```
 
 ### Model files
 
-The app ships no GGUF files. On first run it downloads:
+The app ships no GGUF files. On first run it downloads the three required files:
 
 ```
 <userData>/models/MiniCPM-V-4_7-1B-Q4_K_M.gguf
 <userData>/models/MiniCPM-OCR-1_0-Q4_K_M.gguf
 <userData>/models/mmproj-model-f16-4x.gguf
 ```
+
+Settings adds three optional files, one at a time, when you want the photo
+reader to check its own work:
+
+```
+<userData>/models/mmproj-v47-f16-4x.gguf       page vision support
+<userData>/models/MiniCPM-OCR-Jev-Q4_K_M.gguf  second-check reader
+<userData>/models/mmproj-model-f16.gguf        second-check reader support
+```
+
+The page vision support file is published under the same name as the photo
+reader support file, so it is stored under a distinct name here.
 
 The download is pinned to the Hugging Face URLs and SHA-256 values in
 [`src/main/model-catalog.js`](src/main/model-catalog.js), and is verified before
@@ -245,6 +259,10 @@ You can choose **Not now**. Journaling, search, export, preferences, and vault
 management work without any model. The companion rail and Settings keep download
 actions available, so setup can be completed later. Once the files are installed,
 the app does not use the network for normal operation.
+
+The optional second-check and page-vision files are never part of first-run
+setup. Settings → **Second checks** adds them when you want them; until then a
+page is read once and every doubtful line is still shown for you to fix.
 
 When the files are ready, the same window offers one optional question:
 **Want faster answers?** Windows and Linux select the processor by default;
