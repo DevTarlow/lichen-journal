@@ -2930,12 +2930,25 @@ blockquote {
   flex-direction: column;
   align-items: center;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   color: var(--ink-muted);
   font-size: 0.8rem;
   font-weight: 650;
   letter-spacing: 0.06em;
   text-align: center;
   text-transform: uppercase;
+  cursor: default;
+}
+
+.overview-step.is-reachable {
+  cursor: pointer;
+}
+
+.overview-step.is-reachable:hover .overview-step-index {
+  border-color: var(--sage);
 }
 
 .overview-step::after {
@@ -3430,10 +3443,66 @@ blockquote {
   gap: 5px;
 }
 
+.overview-tile-mood-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overview-anchors-inline {
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+  text-align: left;
+}
+
+.overview-anchors {
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  text-align: left;
+}
+
+.overview-anchors-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.overview-anchors-inline ul,
+.overview-anchors ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-anchors-inline li,
+.overview-anchors li {
+  padding-left: 9px;
+  border-left: 2px solid var(--line-strong);
+  font-family: var(--font-serif);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
 .overview-tile .palette-swatch-small {
   width: 22px;
   height: 22px;
   border-radius: 6px;
+  cursor: pointer;
 }
 
 .palette-swatch-small {
@@ -3444,9 +3513,8 @@ blockquote {
   cursor: default;
 }
 
-.palette-swatch-small:hover {
-  transform: none;
-  box-shadow: 0 0 0 1px var(--line);
+.overview-tile .palette-swatch-small:hover {
+  transform: translateY(-1px);
 }
 
 .overview-final-actions {
@@ -5378,11 +5446,19 @@ blockquote {
 }
 
 .threads-card {
-  margin: 6px 0 2px;
+  width: 100%;
+  max-width: 620px;
+  margin: 6px auto 2px;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
+  text-align: left;
+}
+
+.threads-card .overview-copy {
+  margin-left: 0;
+  margin-right: 0;
 }
 
 .threads-head {

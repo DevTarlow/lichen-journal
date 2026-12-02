@@ -438,6 +438,17 @@ test('Review reopens a saved reading without re-reading the page', async () => {
     await expect(rows).toContainText('7 / 10');
     await expect(rows).toContainText('Themes');
     await expect(rows).toContainText('Palette');
+
+    // Review lets you nudge mood, tint the page, or step back through stages
+    // without re-running the model.
+    await page.getByTestId('overview-mood-plus').click();
+    await expect(rows).toContainText('8 / 10');
+    await rows.getByRole('button', { name: /Use #9db28f/i }).click();
+    await page.locator('.overview-step', { hasText: 'Themes' }).click();
+    await expect(page.getByRole('heading', { name: 'What was this page about?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Reading your page…' })).toHaveCount(0);
+    await page.locator('.overview-step', { hasText: 'Overview' }).click();
+    await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});

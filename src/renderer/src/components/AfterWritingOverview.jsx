@@ -24,8 +24,9 @@ const TOOL_LABELS = {
   get_entry_sentences: 'exact lines'
 };
 const STAGE_PROGRESS = { idle: 0, reading: 0, mood: 0, themes: 1, palette: 2, overview: 3 };
+const STAGE_KEYS = ['mood', 'themes', 'palette', 'overview'];
 
-function OverviewProgress({ stage }) {
+function OverviewProgress({ stage, maxReached = 0, disabled = false, onSelectStage }) {
   const current = STAGE_PROGRESS[stage] ?? -1;
 
   return (
@@ -33,14 +34,23 @@ function OverviewProgress({ stage }) {
       {STAGES.map((item, index) => {
         const done = stage === 'overview' ? true : index < current;
         const isCurrent = index === current;
+        const reachable =
+          !disabled &&
+          stage !== 'idle' &&
+          stage !== 'reading' &&
+          index <= maxReached &&
+          typeof onSelectStage === 'function';
         return (
-          <span
+          <button
             key={item.key}
+            type="button"
             role="listitem"
             className={`overview-step ${done ? 'is-done' : ''} ${
               isCurrent ? 'is-current' : ''
-            }`}
+            } ${reachable ? 'is-reachable' : ''}`}
             aria-current={isCurrent ? 'step' : undefined}
+            disabled={!reachable}
+            onClick={() => reachable && onSelectStage(STAGE_KEYS[index])}
           >
             <span className="overview-step-index">
               {done ? (
@@ -52,7 +62,7 @@ function OverviewProgress({ stage }) {
               )}
             </span>
             <span className="overview-step-label">{item.label}</span>
-          </span>
+          </button>
         );
       })}
     </div>
@@ -101,6 +111,7 @@ export default function AfterWritingOverview({
   onOpenSettings
 }) {
   const [stage, setStage] = useState('idle');
+  const [maxReached, setMaxReached] = useState(0);
   const [metadata, setMetadata] = useState(null);
   const [paletteResult, setPaletteResult] = useState(null);
   const [moodOverride, setMoodOverride] = useState(null);
@@ -129,6 +140,15 @@ export default function AfterWritingOverview({
       : Array.isArray(metadata?.tags)
         ? metadata.tags
         : [];
+  const anchors = (
+    Array.isArray(metadata?.anchors) && metadata.anchors.length
+      ? metadata.anchors
+      : Array.isArray(entry?.anchors)
+        ? entry.anchors
+        : []
+  )
+    .filter(Boolean)
+    .slice(0, 3);
   const palette = paletteResult || paletteForEntry(entry) || fallbackPalette({ date: selectedDate });
   const storedTintFallback = !paletteResult && entry?.paletteSource === 'fallback';
   const tintNote = paletteWarning
@@ -199,6 +219,7 @@ export default function AfterWritingOverview({
     setFoundThreads(null);
     setThreadsBusy(false);
     setThreadsError('');
+    setMaxReached(0);
     setStage('reading');
 
     if (modelUnavailable) {
@@ -254,6 +275,7 @@ export default function AfterWritingOverview({
     setFoundThreads(null);
     setThreadsBusy(false);
     setThreadsError('');
+    setMaxReached(3);
     setStage('overview');
   }, [draftBody, selectedDate]);
 
@@ -336,11 +358,16 @@ export default function AfterWritingOverview({
 
   const continueThemes = useCallback(() => {
     if (moodSaving) return;
+    setMaxReached((current) => Math.max(current, 1));
     setStage('themes');
   }, [moodSaving]);
 
   const continuePalette = useCallback(async () => {
+    setMaxReached((current) => Math.max(current, 2));
     setStage('palette');
+    if (paletteResult || (intent === 'review' && progress.done.palette)) {
+      return;
+    }
     setPaletteResult(null);
     setPaletteWarning('');
     setPaletteLoading(true);
@@ -362,9 +389,10 @@ export default function AfterWritingOverview({
       setPaletteWarning('A local tint was used because the palette could not be painted.');
     }
     setPaletteLoading(false);
-  }, [modelUnavailable, onMoodPalette]);
+  }, [intent, modelUnavailable, onMoodPalette, paletteResult, progress.done.palette]);
 
   const continueOverview = useCallback(() => {
+    setMaxReached(3);
     setStage('overview');
   }, []);
 
@@ -403,7 +431,18 @@ export default function AfterWritingOverview({
           </button>
         </header>
 
-        <OverviewProgress stage={stage} />
+        <OverviewProgress
+          stage={stage}
+          maxReached={maxReached}
+          disabled={paletteLoading || moodSaving}
+          onSelectStage={(nextStage) => {
+            if (nextStage === 'palette' && !paletteResult && !progress.done.palette) {
+              continuePalette();
+              return;
+            }
+            setStage(nextStage);
+          }}
+        />
 
         {stage === 'idle' || stage === 'reading' ? <ReadingStage status={status} /> : null}
 
@@ -416,7 +455,7 @@ export default function AfterWritingOverview({
             <h3 className="overview-heading">How did this page feel?</h3>
             <p className="overview-copy">
               {metadata?.mood != null
-                ? `The companion read this as ${metadata.mood} / 10 · ${moodLabel(metadata.mood)}.`
+                ? `The companion read this as ${metadata.mood} / 10 · ${moodLabel(metadata.mood)}${emotion ? ` (${emotion})` : ''}.`
                 : mood != null
                   ? 'Showing the mood already saved for this page.'
                   : 'The companion did not name a mood.'}{' '}
@@ -506,7 +545,7 @@ export default function AfterWritingOverview({
               The companion read this page on your device. It never writes into your entry.
             </p>
 
-            {emotion || summary || tags.length ? (
+            {emotion || summary || tags.length || anchors.length ? (
               <div className="overview-result">
                 <span className={`emotion-badge ${emotion ? 'is-filled' : ''}`}>
                   {emotion || 'themes noted'}
@@ -521,6 +560,16 @@ export default function AfterWritingOverview({
                     ))}
                   </div>
                 ) : null}
+                {anchors.length ? (
+                  <div className="overview-anchors-inline">
+                    <span className="overview-anchors-label">Lines that stood out</span>
+                    <ul>
+                      {anchors.map((line, index) => (
+                        <li key={`${index}-${line.slice(0, 16)}`}>“{line}”</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <p className="section-hint">
@@ -529,6 +578,14 @@ export default function AfterWritingOverview({
             )}
 
             <div className="overview-actions">
+              <button
+                type="button"
+                className="button button-quiet"
+                onClick={() => setStage('mood')}
+              >
+                <ChevronLeftIcon size={14} />
+                Back
+              </button>
               <button type="button" className="button button-primary" onClick={continuePalette}>
                 Continue to palette
                 <ArrowRightIcon size={14} />
@@ -581,6 +638,15 @@ export default function AfterWritingOverview({
             <div className="overview-actions">
               <button
                 type="button"
+                className="button button-quiet"
+                onClick={() => setStage('themes')}
+                disabled={paletteLoading}
+              >
+                <ChevronLeftIcon size={14} />
+                Back
+              </button>
+              <button
+                type="button"
                 className="button button-primary"
                 onClick={continueOverview}
                 disabled={paletteLoading}
@@ -620,6 +686,17 @@ export default function AfterWritingOverview({
               </p>
             )}
 
+            {anchors.length ? (
+              <div className="overview-anchors" data-testid="overview-anchors">
+                <span className="overview-anchors-label">Lines from this page</span>
+                <ul>
+                  {anchors.map((line, index) => (
+                    <li key={`${index}-${line.slice(0, 16)}`}>“{line}”</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
             <dl className="overview-rows">
               <div
                 className="overview-tile"
@@ -632,16 +709,38 @@ export default function AfterWritingOverview({
                   Mood
                 </dt>
                 <dd className="overview-tile-body">
-                  <span className="overview-tile-value">
-                    {mood !== null ? (
-                      <>
-                        <strong>{mood}</strong>
-                        <span> / 10</span>
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </span>
+                  <div className="overview-tile-mood-row">
+                    <button
+                      type="button"
+                      className="mood-step"
+                      data-testid="overview-mood-minus"
+                      aria-label="Lower mood by one"
+                      disabled={mood === null || mood <= 1 || moodSaving}
+                      onClick={() => chooseMood(mood - 1)}
+                    >
+                      −
+                    </button>
+                    <span className="overview-tile-value">
+                      {mood !== null ? (
+                        <>
+                          <strong>{mood}</strong>
+                          <span> / 10</span>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="mood-step"
+                      data-testid="overview-mood-plus"
+                      aria-label="Raise mood by one"
+                      disabled={mood === null || mood >= 10 || moodSaving}
+                      onClick={() => chooseMood(mood + 1)}
+                    >
+                      +
+                    </button>
+                  </div>
                   <span className="overview-tile-note">
                     {mood !== null ? moodLabel(mood) : 'not set'}
                   </span>
@@ -687,11 +786,17 @@ export default function AfterWritingOverview({
                 <dd className="overview-tile-body">
                   <span className="overview-tile-swatches">
                     {palette.hex_colors.map((color, index) => (
-                      <span
+                      <button
                         key={`${color}-${index}`}
-                        className="palette-swatch palette-swatch-small"
+                        type="button"
+                        className={`palette-swatch palette-swatch-small ${
+                          accentColor === color ? 'is-selected' : ''
+                        }`}
                         style={{ background: color }}
-                        aria-hidden="true"
+                        onClick={() => onApplyAccent(color)}
+                        aria-pressed={accentColor === color}
+                        aria-label={`Use ${color} as the ambient accent`}
+                        title={`${color} · use as ambient accent`}
                       />
                     ))}
                   </span>
