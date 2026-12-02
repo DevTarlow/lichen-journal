@@ -43,7 +43,7 @@ Make the AppImage executable (`chmod +x Lichen-Journal-0.1.0-Linux-x86_64.AppIma
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `Lichen-Journal-0.1.0-Linux-x86_64.AppImage` | 239,614,331 bytes (228.5 MiB) | `8a6243969ff1937a4c30ca8f00620b5fe73b5e8e3df27ffb016a717038108bc6` |
+| `Lichen-Journal-0.1.0-Linux-x86_64.AppImage` | 239,610,265 bytes (228.5 MiB) | `69aa80e677292a3526d8df341aff5da8be988286e4ad5419d0e08b5dea357734` |
 
 The SHA-256 above is for the exact uploaded file in this release; if the copy you downloaded hashes differently, download it again.
 
