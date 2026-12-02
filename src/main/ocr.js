@@ -8,8 +8,10 @@ const {
   MAX_STDOUT_BYTES,
   DEFAULT_TIMEOUT_MS,
   MAX_OCR_THREADS,
+  OCR_PROMPT,
+  buildMtmdArgs,
   cleanOcrText,
-  buildOcrArgs
+  cleanVisionText
 } = require('./ocr-utils');
 const { normalizeComputeMode } = require('./compute-utils');
 const { photoReader: photoReaderCopy } = require('./copy');
@@ -191,8 +193,67 @@ class OcrEngine extends EventEmitter {
   }
 
   async recognize({ imagePath, requestId } = {}) {
+    this.#ensureReady();
+    this.#validateImage(imagePath);
+    return this.#execute({
+      imagePath,
+      requestId,
+      modelPath: this.modelPath,
+      projectorPath: this.projectorPath,
+      prompt: OCR_PROMPT,
+      maxTokens: 4096,
+      cleaner: cleanOcrText
+    });
+  }
+
+  /**
+   * Read one image with a different model and prompt through the same runtime,
+   * cancellation and video-card fallback. Used for MiniCPM-V 4.7 vision checks
+   * on low-confidence regions; it never replaces the OCR assets.
+   */
+  async readWith({
+    modelPath,
+    projectorPath,
+    prompt,
+    imagePath,
+    requestId,
+    maxTokens = 512
+  } = {}) {
     const selected = this.#selectedRuntime();
-    this.#ensureReady(selected);
+    if (this.disposed) {
+      throw new OcrEngineError('OCR_DISPOSED', 'The photo reader is shutting down.');
+    }
+    if (!this.#exists(selected.path)) {
+      throw new OcrEngineError(
+        'OCR_RUNTIME_MISSING',
+        photoReaderCopy.errors.runtimeMissing,
+        selected.path
+      );
+    }
+    if (!modelPath || !this.#exists(modelPath) || !projectorPath || !this.#exists(projectorPath)) {
+      throw new OcrEngineError(
+        'VISION_MODEL_MISSING',
+        photoReaderCopy.notes.visionMissing,
+        modelPath || projectorPath || ''
+      );
+    }
+    if (typeof prompt !== 'string' || !prompt.trim()) {
+      throw new OcrEngineError('INVALID_PROMPT', 'A reading prompt is required.');
+    }
+    this.#validateImage(imagePath);
+    return this.#execute({
+      imagePath,
+      requestId,
+      modelPath,
+      projectorPath,
+      prompt,
+      maxTokens,
+      cleaner: cleanVisionText,
+      emptyAllowed: true
+    });
+  }
+
+  #validateImage(imagePath) {
     if (!imagePath || typeof imagePath !== 'string') {
       throw new OcrEngineError('INVALID_IMAGE', 'A photo path is required.');
     }
@@ -205,6 +266,22 @@ class OcrEngine extends EventEmitter {
     if (!stat.isFile() || stat.size <= 0) {
       throw new OcrEngineError('INVALID_IMAGE', 'That photo could not be opened.');
     }
+  }
+
+  async #execute({
+    imagePath,
+    requestId,
+    modelPath,
+    projectorPath,
+    prompt,
+    maxTokens,
+    cleaner,
+    emptyAllowed = false
+  }) {
+    if (this.disposed) {
+      throw new OcrEngineError('OCR_DISPOSED', 'The photo reader is shutting down.');
+    }
+    const selected = this.#selectedRuntime();
     if (this.running.size > 0) {
       throw new OcrEngineError('OCR_BUSY', 'A photo is already being read. Wait for it to finish.');
     }
@@ -244,7 +321,13 @@ class OcrEngine extends EventEmitter {
             runtimePath: attempt.runtimePath,
             gpu: attempt.gpu,
             imagePath,
-            state
+            state,
+            modelPath,
+            projectorPath,
+            prompt,
+            maxTokens,
+            cleaner,
+            emptyAllowed
           });
           this.gpuFailed = index > 0;
           return {
@@ -287,11 +370,24 @@ class OcrEngine extends EventEmitter {
     }
   }
 
-  #readOnce({ runtimePath, gpu, imagePath, state }) {
-    const args = buildOcrArgs({
-      modelPath: this.modelPath,
-      projectorPath: this.projectorPath,
+  #readOnce({
+    runtimePath,
+    gpu,
+    imagePath,
+    state,
+    modelPath,
+    projectorPath,
+    prompt,
+    maxTokens,
+    cleaner,
+    emptyAllowed
+  }) {
+    const args = buildMtmdArgs({
+      modelPath,
+      projectorPath,
       imagePath,
+      prompt,
+      maxTokens,
       threads: this.threads,
       gpu
     });
@@ -407,8 +503,8 @@ class OcrEngine extends EventEmitter {
           );
           return;
         }
-        const text = cleanOcrText(stdout);
-        if (!text) {
+        const text = cleaner(stdout);
+        if (!text && !emptyAllowed) {
           finish(
             new OcrEngineError(
               'OCR_EMPTY',

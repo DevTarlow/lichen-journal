@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildMtmdArgs,
   buildOcrArgs,
   cleanOcrText,
+  cleanVisionText,
   formatOcrError,
   mergeOcrText,
   resolveOcrPaths,
-  supportedImageExtension
+  supportedImageExtension,
+  VISION_PROMPT
 } from '../src/main/ocr-utils.js';
 
 describe('OCR text cleanup', () => {
@@ -76,6 +79,35 @@ describe('OCR runtime arguments', () => {
   it('can force the processor on macOS', () => {
     const args = buildOcrArgs({ ...base, platform: 'darwin', gpu: false });
     expect(args).toEqual(expect.arrayContaining(['-ngl', '0', '--no-mmproj-offload']));
+  });
+
+  it('builds one argument list for any multimodal read', () => {
+    const args = buildMtmdArgs({
+      ...base,
+      prompt: VISION_PROMPT,
+      maxTokens: 512,
+      platform: 'linux',
+      gpu: false
+    });
+    expect(args).toContain(VISION_PROMPT);
+    expect(args).not.toContain('Text Recognition:');
+    expect(args).toEqual(expect.arrayContaining(['-n', '512', '-c', '8192']));
+    expect(args).toEqual(expect.arrayContaining(['--temp', '0']));
+  });
+});
+
+describe('vision text cleanup', () => {
+  it('strips thinking traces and chat tokens but keeps page wording', () => {
+    expect(
+      cleanVisionText('<|im_start|>assistant\nThe river after rain.\nMoss.<|im_end|>')
+    ).toBe('The river after rain.\nMoss.');
+  });
+
+  it('keeps a drawing caption intact and returns text for empty output', () => {
+    expect(cleanVisionText('DRAWING: A small spiral with a leaf beside it.')).toBe(
+      'DRAWING: A small spiral with a leaf beside it.'
+    );
+    expect(cleanVisionText('')).toBe('');
   });
 });
 

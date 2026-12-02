@@ -8,6 +8,8 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_OCR_THREADS = 8;
 const OCR_PROMPT = 'Text Recognition:';
+const VISION_PROMPT = `Read the writing in this image exactly as written. Reply with the text only, keeping the line breaks you see. Never explain, translate, comment, or describe what you see.`;
+const VISION_DESCRIBE_PROMPT = `Describe what is drawn in this image in one short, plain sentence. Do not read it as text, and do not add commentary.`;
 
 function stripAnsi(value) {
   return String(value || '').replace(
@@ -56,13 +58,41 @@ function mergeOcrText(existingBody, ocrText) {
   return `${base}\n\n${addition}`;
 }
 
-function buildOcrArgs({
+function cleanVisionText(raw) {
+  let text = stripAnsi(raw).replace(/\r\n?/g, '\n');
+  text = text
+    .replace(/\[Start thinking\][\s\S]*?\[End thinking\]/gi, ' ')
+    .replace(/\[(?:Start|End)\s+thinking\]/gi, ' ')
+    .replace(/<\/?think>/gi, ' ')
+    .replace(/<\|[^|>\n]{1,64}\|>/g, ' ')
+    .replace(/^\s*```[a-z-]*\s*\n?/i, '')
+    .replace(/\n?\s*```\s*$/i, '');
+  const lines = text.split('\n').filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return true;
+    if (/^(?:assistant|user|system)\s*:?\s*$/i.test(trimmed)) return false;
+    return true;
+  });
+  text = lines
+    .join('\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return Array.from(text).slice(0, MAX_OCR_TEXT_CHARS).join('');
+}
+
+// One argument builder for every bundled llama.cpp multimodal read. OCR and
+// MiniCPM-V 4.7 vision differ only in model, projector, and prompt.
+function buildMtmdArgs({
   modelPath,
   projectorPath,
   imagePath,
+  prompt = OCR_PROMPT,
   threads = 8,
   gpu = undefined,
-  platform = process.platform
+  platform = process.platform,
+  maxTokens = 4096,
+  contextSize = 8192
 }) {
   const safeThreads = Math.max(1, Math.min(MAX_OCR_THREADS, Number(threads) || 1));
   const useGpu = gpu === undefined ? platform === 'darwin' : Boolean(gpu);
@@ -74,12 +104,12 @@ function buildOcrArgs({
     '--image',
     imagePath,
     '-p',
-    OCR_PROMPT,
+    prompt,
     '--jinja',
     '-c',
-    '8192',
+    String(contextSize),
     '-n',
-    '4096',
+    String(maxTokens),
     '--temp',
     '0',
     '--top-k',
@@ -95,6 +125,10 @@ function buildOcrArgs({
     useGpu ? '99' : '0',
     useGpu ? '--mmproj-offload' : '--no-mmproj-offload'
   ];
+}
+
+function buildOcrArgs(options) {
+  return buildMtmdArgs({ ...options, prompt: options.prompt || OCR_PROMPT });
 }
 
 function runtimeBinaryName(platform = process.platform) {
@@ -145,9 +179,13 @@ module.exports = {
   DEFAULT_TIMEOUT_MS,
   MAX_OCR_THREADS,
   OCR_PROMPT,
+  VISION_PROMPT,
+  VISION_DESCRIBE_PROMPT,
   stripAnsi,
   cleanOcrText,
+  cleanVisionText,
   mergeOcrText,
+  buildMtmdArgs,
   buildOcrArgs,
   runtimeBinaryName,
   resolveOcrPaths,
