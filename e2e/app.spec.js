@@ -990,6 +990,15 @@ test('adds a page from a photo without replacing existing words', async () => {
 
     const textarea = page.getByLabel('Check the words before saving');
     await expect(textarea).toHaveValue(/LICHEN|river/i, { timeout: 180_000 });
+
+    const summary = page.getByTestId('photo-agent-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText(/Verified \d+\/\d+ passages/);
+    await page.getByTestId('agent-trace-toggle').click();
+    await expect(page.getByTestId('agent-trace-body')).toBeVisible();
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/Read the page/i);
+    await expect(page.getByTestId('agent-trace-body')).toContainText(/On this device/i);
+
     await page.getByRole('button', { name: 'Add to journal' }).click();
 
     await expect(

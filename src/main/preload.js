@@ -69,7 +69,8 @@ const api = {
     pickImage: () => invoke('ocr:pick-image'),
     recognize: (token, requestId) => invoke('ocr:recognize', { token, requestId }),
     cancel: (requestId) => invoke('ocr:cancel', { requestId }),
-    onStatus: (callback) => subscribe('ocr:status', callback)
+    onStatus: (callback) => subscribe('ocr:status', callback),
+    onProgress: (callback) => subscribe('ocr:progress', callback)
   },
   ai: {
     status: () => invoke('ai:status'),

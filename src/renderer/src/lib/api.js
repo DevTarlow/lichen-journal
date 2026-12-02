@@ -90,7 +90,8 @@ export const api = {
     recognize: (token, requestId) =>
       call(() => bridge().ocr.recognize(token, requestId)),
     cancel: (requestId) => call(() => bridge().ocr.cancel(requestId)),
-    onStatus: (callback) => bridge().ocr.onStatus(callback)
+    onStatus: (callback) => bridge().ocr.onStatus(callback),
+    onProgress: (callback) => bridge().ocr.onProgress(callback)
   },
   ai: {
     status: () => call(() => bridge().ai.status()),

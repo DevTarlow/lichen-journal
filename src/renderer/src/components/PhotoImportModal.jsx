@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { formatLongDate, todayISO } from '../lib/dates.js';
 import { countWords } from '../lib/text.js';
+import AgentTrace from './AgentTrace.jsx';
 import {
   AlertIcon,
   CheckIcon,
@@ -21,6 +22,25 @@ function makeRequestId() {
   return `photo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function summaryLine(summary) {
+  if (!summary || !summary.total) return '';
+  const parts = [`Verified ${summary.verified}/${summary.total} passages`];
+  if (summary.repaired) {
+    parts.push(`Auto-repaired ${plural(summary.repaired, 'doubtful line', 'doubtful lines')}`);
+  }
+  if (summary.visualNotes) {
+    parts.push(`${plural(summary.visualNotes, 'sketch', 'sketches')} noted`);
+  }
+  if (summary.needsReview) {
+    parts.push(`${plural(summary.needsReview, 'line')} needs your eyes`);
+  }
+  return parts.join(' · ');
+}
+
 export default function PhotoImportModal({
   open,
   defaultDate,
@@ -30,6 +50,7 @@ export default function PhotoImportModal({
 }) {
   const dialogRef = useRef(null);
   const chooseRef = useRef(null);
+  const textareaRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const activeRequestRef = useRef(null);
   const savingRef = useRef(false);
@@ -48,6 +69,9 @@ export default function PhotoImportModal({
   const [elapsed, setElapsed] = useState(0);
   const [requestId, setRequestId] = useState('');
   const [fallbackNote, setFallbackNote] = useState('');
+  const [progress, setProgress] = useState(null);
+  const [agent, setAgent] = useState(null);
+  const [addedNotes, setAddedNotes] = useState(() => new Set());
 
   onCloseRef.current = onClose;
   savingRef.current = saving;
@@ -67,6 +91,9 @@ export default function PhotoImportModal({
       setSaving(false);
       setElapsed(0);
       setRequestId('');
+      setProgress(null);
+      setAgent(null);
+      setAddedNotes(new Set());
     },
     []
   );
@@ -81,6 +108,16 @@ export default function PhotoImportModal({
       .status()
       .then((next) => setStatus(next))
       .catch(() => setStatus(null));
+
+    let offProgress = () => {};
+    try {
+      offProgress = api.ocr.onProgress((payload) => {
+        if (!payload || payload.requestId !== activeRequestRef.current) return;
+        setProgress(payload);
+      });
+    } catch {
+      // The bridge is absent in a plain browser preview.
+    }
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !savingRef.current) {
@@ -114,6 +151,7 @@ export default function PhotoImportModal({
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('keydown', handleKeyDown);
+      offProgress();
       if (activeRequestRef.current) {
         const active = activeRequestRef.current;
         activeRequestRef.current = null;
@@ -164,6 +202,31 @@ export default function PhotoImportModal({
     status?.runtimePresent && status?.modelPresent && status?.projectorPresent
   );
 
+  const reviewRegions = useMemo(
+    () => (agent?.regions || []).filter((region) => region.status === 'needs-review'),
+    [agent]
+  );
+  const sketchNotes = useMemo(
+    () => (agent?.regions || []).filter((region) => region.status === 'visual' && region.visualNote),
+    [agent]
+  );
+  const agentSummary = summaryLine(agent?.summary);
+  const agentNote = useMemo(() => {
+    const notes = agent?.notes || [];
+    return notes.length ? notes.join(' ') : '';
+  }, [agent]);
+  const traceSteps = useMemo(() => {
+    const stages = agent?.trace?.stages || [];
+    const steps = stages.map((stage) => ({ label: stage.label, detail: stage.detail }));
+    if (agent?.trace?.backend) {
+      steps.push({
+        label: 'On this device',
+        detail: agent.trace.backend === 'gpu' ? 'Video card' : 'Processor'
+      });
+    }
+    return steps;
+  }, [agent]);
+
   const choosePhoto = useCallback(async () => {
     if (picking) return;
     setPicking(true);
@@ -176,6 +239,9 @@ export default function PhotoImportModal({
       setText('');
       setPhase('pick');
       setRequestId('');
+      setProgress(null);
+      setAgent(null);
+      setAddedNotes(new Set());
     } catch (err) {
       setError(err.message || 'That photo could not be opened.');
     } finally {
@@ -192,9 +258,17 @@ export default function PhotoImportModal({
     setError('');
     setFallbackNote('');
     setElapsed(0);
+    setProgress(null);
+    setAgent(null);
     try {
       const result = await api.ocr.recognize(token, id);
       setText(result.text || '');
+      setAgent({
+        regions: Array.isArray(result.regions) ? result.regions : [],
+        summary: result.summary || null,
+        trace: result.trace || null,
+        notes: Array.isArray(result.notes) ? result.notes : []
+      });
       setFallbackNote(
         result.fallback
           ? "Your video card couldn't help with this photo, so it was read the standard way."
@@ -207,6 +281,7 @@ export default function PhotoImportModal({
       }
       setPhase('review');
     } finally {
+      setProgress(null);
       if (activeRequestRef.current === id) activeRequestRef.current = null;
     }
   }, [ocrReady, phase, token]);
@@ -220,6 +295,7 @@ export default function PhotoImportModal({
       // The request may already have finished.
     }
     activeRequestRef.current = null;
+    setProgress(null);
     setPhase('review');
   }, [requestId]);
 
@@ -236,6 +312,34 @@ export default function PhotoImportModal({
       setSaving(false);
     }
   }, [date, dateValid, onAdd, saving, text]);
+
+  const focusRegion = useCallback((region) => {
+    const node = textareaRef.current;
+    if (!node) return;
+    node.focus();
+    if (
+      Number.isInteger(region.start) &&
+      Number.isInteger(region.end) &&
+      region.end > region.start
+    ) {
+      node.setSelectionRange(region.start, region.end);
+    }
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, []);
+
+  const addSketchCaption = useCallback((region) => {
+    if (!region.visualNote) return;
+    setText((current) => {
+      const base = current.trimEnd();
+      const caption = `Drawing: ${region.visualNote}`;
+      return base ? `${base}\n\n${caption}` : caption;
+    });
+    setAddedNotes((current) => {
+      const next = new Set(current);
+      next.add(region.index);
+      return next;
+    });
+  }, []);
 
   const dismiss = () => {
     if (saving) return;
@@ -391,9 +495,81 @@ export default function PhotoImportModal({
               {fallbackNote ? (
                 <p className="photo-fallback-note">{fallbackNote}</p>
               ) : null}
+              {agentSummary ? (
+                <p className="photo-agent-summary" data-testid="photo-agent-summary">
+                  {agentSummary}
+                </p>
+              ) : null}
+              {agentNote ? <p className="photo-agent-note">{agentNote}</p> : null}
+
+              {reviewRegions.length ? (
+                <div className="ocr-review-list" data-testid="ocr-review-list">
+                  <p className="ocr-review-heading">
+                    {reviewRegions.length === 1
+                      ? 'One line needs your eyes'
+                      : 'A few lines need your eyes'}
+                  </p>
+                  {reviewRegions.map((region) => (
+                    <button
+                      key={`region-${region.index}`}
+                      type="button"
+                      className="ocr-review-region"
+                      data-testid="ocr-review-region"
+                      onClick={() => focusRegion(region)}
+                    >
+                      {region.cropDataUrl ? (
+                        <img
+                          className="ocr-review-crop"
+                          data-testid="ocr-review-crop"
+                          src={region.cropDataUrl}
+                          alt={`Crop of passage ${region.index + 1}`}
+                        />
+                      ) : (
+                        <span className="ocr-review-crop is-missing" aria-hidden="true" />
+                      )}
+                      <span className="ocr-review-copy">
+                        <strong>Line {region.index + 1}</strong>
+                        <span>
+                          {region.text
+                            ? `Read as “${region.text}”`
+                            : 'No words were read from this line.'}
+                        </span>
+                        <span className="ocr-review-confidence">
+                          {Number.isFinite(region.confidence)
+                            ? `${Math.round(region.confidence * 100)}% confident · click to select the words`
+                            : 'not checked · click to select the words'}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {sketchNotes.length ? (
+                <div className="ocr-visual-notes">
+                  {sketchNotes.map((region) => (
+                    <div key={`sketch-${region.index}`} className="ocr-visual-note">
+                      <span className="ocr-visual-note-label">
+                        Sketch {region.index + 1}
+                      </span>
+                      <p>{region.visualNote}</p>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => addSketchCaption(region)}
+                        disabled={addedNotes.has(region.index)}
+                      >
+                        {addedNotes.has(region.index) ? 'Caption added' : 'Add caption to the page'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
               <textarea
                 id="photo-page-text"
                 className="photo-text"
+                ref={textareaRef}
                 value={text}
                 onChange={(event) => {
                   setText(event.target.value);
@@ -414,6 +590,19 @@ export default function PhotoImportModal({
                   : 'These words will become the page for this day.'}{' '}
                 You can keep editing after it is added.
               </p>
+              {agent && traceSteps.length ? (
+                <AgentTrace
+                  steps={traceSteps}
+                  note={
+                    agent.trace?.judge === 'jev'
+                      ? 'Checked against the photo by the second-check reader. Every quote above is from your page.'
+                      : agent.trace?.judge === 'structural'
+                        ? 'Checked structurally, without the second-check reader. The doubted lines are marked for you.'
+                        : ''
+                  }
+                  summary="How the companion checked this"
+                />
+              ) : null}
             </div>
           ) : null}
 
@@ -421,8 +610,11 @@ export default function PhotoImportModal({
             <div className="photo-reading" aria-live="polite">
               <span className="tiny-spinner" />
               <div>
-                <strong>Reading the page on this device…</strong>
+                <strong>{progress?.message || 'Reading the page on this device…'}</strong>
                 <span>
+                  {progress?.regionsTotal
+                    ? `${Math.min(progress.regionIndex || 0, progress.regionsTotal)} of ${progress.regionsTotal} passages. `
+                    : ''}
                   {elapsed > 0 ? `${elapsed}s elapsed. ` : ''}
                   The first read takes a little longer while the model wakes.
                 </span>
