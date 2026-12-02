@@ -4,6 +4,8 @@
 
 This first public beta ships for open-source evaluation and the **MiniCPM Spark Program S2 (On-Device Agent Challenge)**.
 
+▶ **[Watch the 2-minute demo on YouTube](https://www.youtube.com/watch?v=97S5Rl7sMcU)** — air-gap privacy check, Self-Healing Photo Intake (`MiniCPM-OCR 1.0` + `Jev` + `V 4.7`), and Grounded Past Echoes (`MiniCPM-V 4.7 1B` + SQLite FTS5) running live on an RTX 3060.
+
 ---
 
 ## What's included

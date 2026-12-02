@@ -4,9 +4,9 @@
 
 **Private daily writing. Everything stays on your device. No accounts, no cloud, no subscriptions.**
 
-Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and OpenBMB's on-device MiniCPM models. It pairs fast offline writing and search with a quiet local companion that reflects on your entries, reads handwritten pages from photos, and verifies every past-page link against your own vault.
+Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and OpenBMB's on-device MiniCPM models. It pairs fast offline writing and search with a quiet local companion that reflects on your entries, reads handwritten pages from photos, and verifies every past-page link against your own journal.
 
-▶ **[Watch the 2-minute demo on YouTube](https://youtu.be/97S5Rl7sMcU)** — air-gap privacy check, Self-Healing Photo Intake (`MiniCPM-OCR 1.0` + `Jev` + `V 4.7`), and Grounded Past Echoes (`MiniCPM-V 4.7 1B` + SQLite FTS5) running live on an RTX 3060.
+▶ **[Watch the 2-minute demo on YouTube](https://www.youtube.com/watch?v=97S5Rl7sMcU)** — air-gap privacy check, Self-Healing Photo Intake (`MiniCPM-OCR 1.0` + `Jev` + `V 4.7`), and Grounded Past Echoes (`MiniCPM-V 4.7 1B` + SQLite FTS5) running live on an RTX 3060.
 
 ![Lichen Journal, light theme](screenshots/lichen-light.png)
 
@@ -19,7 +19,7 @@ Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and
 
 - **One local file.** Every entry lives in `vault/lichen_journal.sqlite` under your app data directory—easy to inspect, export, or erase.
 - **Offline after setup.** Model weights are downloaded once from Hugging Face on first run (or imported from local files). After that, packaged builds block every HTTP(S), WebSocket, and DNS request at the Electron session layer. No telemetry, sync, accounts, remote fonts, or auto-updater.
-- **A companion, not a ghostwriter.** **MiniCPM-V 4.7 1B** offers reflection questions, mood/theme metadata, color palettes, and grounded vault threads—it never writes into or overwrites your journal body.
+- **A companion, not a ghostwriter.** **MiniCPM-V 4.7 1B** offers reflection questions, mood/theme metadata, color palettes, and grounded journal threads—it never writes into or overwrites your journal body.
 - **Processor-first, video card optional.** Windows and Linux run on the CPU by default and can opt into Vulkan acceleration after a verified child-process probe; Apple Silicon uses Metal automatically. Any acceleration or model failure falls back cleanly and never blocks journaling.
 - **Yours to export or purge.** Export everything as clean Markdown (YAML frontmatter) plus `metadata.json` in a ZIP archive, or wipe the database with two-step typed (`DELETE`) confirmation.
 
@@ -167,18 +167,20 @@ LICHEN_SELFTEST=1 LICHEN_MODEL_DIR="$PWD/models" release/linux-unpacked/lichen-j
 ## Architecture
 
 ```text
-src/main/index.js          Electron lifecycle, IPC handlers, close-time flush
-src/main/security.js       Session request block, CSP/navigation hardening, offline probe
-src/main/db.js             SQLite vault (WAL + FTS5), threads persistence, ZIP export, purge
-src/main/ai.js             node-llama-cpp engine, serialized queue, minP=0 sampling
-src/main/ai-agent.js       Bounded vault Threads loop & anchor matching
-src/main/agent-tools.js    Read-only SQLite/FTS5 tools within prompt token budgets
-src/main/ocr.js            Bundled llama-mtmd-cli runner with GPU->CPU fallback
-src/main/ocr-agent.js      Parse -> Jev judge -> repair -> V 4.7 vision self-healing loop
-src/main/jev-server.js     Loopback-only (127.0.0.1) llama-server supervisor for Jev
-src/main/model-manager.js  Resumable, byte-capped, SHA-256 verified model downloader
-src/renderer/              React 19 + Vite UI (Editor, Overview/Threads, PhotoImportModal)
-docs/AGENT_PATTERN.md      Reusable local Jev OCR & grounded SQLite agent guide
+src/main/index.js                  Electron lifecycle, IPC handlers, close-time flush
+src/main/security.js               Session request block, CSP/navigation hardening, offline probe
+src/main/db.js                     SQLite vault (WAL + FTS5), threads persistence, ZIP export, purge
+src/main/ai.js                     node-llama-cpp engine, serialized queue, minP=0 sampling
+src/main/ai-agent.js               Bounded vault Threads loop & anchor matching
+src/main/agent-tools.js            Read-only SQLite/FTS5 tools within prompt token budgets
+src/main/ocr.js                    Bundled llama-mtmd-cli runner with GPU->CPU fallback
+src/main/ocr-agent.js              Parse -> Jev judge -> repair -> V 4.7 vision self-healing loop
+src/main/jev-server.js             Loopback-only (127.0.0.1) llama-server supervisor for Jev
+src/main/model-manager.js          Resumable, byte-capped, SHA-256 verified model downloader
+src/renderer/                      React 19 + Vite UI (Editor, Overview/Threads, PhotoImportModal)
+docs/AGENT_PATTERN.md              Reusable local Jev OCR & grounded SQLite agent guide
+docs/release.md                    Release checklist: build matrix, pre-release checks, signing, and distribution
+docs/RELEASE_NOTES_v0.1.0-beta.md  Beta highlights, first-run model setup, and the Linux artifact checksum
 ```
 
 ---

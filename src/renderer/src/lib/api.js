@@ -11,7 +11,7 @@ function bridge() {
   if (!window.lichen) {
     throw new LichenApiError(
       'NO_BRIDGE',
-      'Lichen Journal needs its Electron shell to reach the local vault.'
+      'Lichen Journal needs its Electron shell to reach your journal.'
     );
   }
   return window.lichen;
@@ -24,7 +24,7 @@ async function call(operation) {
       const error = (response && response.error) || {};
       throw new LichenApiError(
         error.code || 'API_ERROR',
-        error.message || 'The local vault did not answer.',
+        error.message || 'Your journal did not answer.',
         error.details
       );
     }
@@ -33,7 +33,7 @@ async function call(operation) {
     if (error instanceof LichenApiError) throw error;
     throw new LichenApiError(
       error.code || 'API_ERROR',
-      error.message || 'The local vault did not answer.',
+      error.message || 'Your journal did not answer.',
       error.details
     );
   }
