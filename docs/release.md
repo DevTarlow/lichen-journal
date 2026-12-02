@@ -1,8 +1,7 @@
 # Release checklist
 
-Lichen Journal is developed on GitHub and is also planned for an itch.io
-downloadable release. Builds are platform artifacts intended for the GitHub
-release page or the itch.io project.
+Lichen Journal is developed on GitHub. Builds are platform artifacts intended for
+the GitHub release page.
 
 ## Build matrix
 
@@ -33,22 +32,27 @@ x64 and Metal on macOS arm64. `electron-builder.json` deliberately uses
 3. `xvfb-run -a env ELECTRON_OZONE_PLATFORM_HINT=x11 npm run test:e2e` (Linux)
 4. `npm run ocr:runtime:verify` (must verify both the processor runtime and the
    Vulkan runtime where the platform has one)
-5. `npm run smoke:ai` and `npm run smoke:ocr` (development models required)
+5. `npm run smoke:ai`, `npm run smoke:ocr`, and `npm run smoke:jev` (development
+   models required; the Jev smoke skips cleanly when its optional assets are not
+   installed)
 6. On a host with a working video card, `npm run smoke:ai:gpu` and a
    `LICHEN_COMPUTE_MODE=gpu npm run smoke:ocr`; confirm the video card was used
    or the app fell back cleanly.
 7. `npm run dist:dir`
 8. Confirm the packaged `resources/` contains no `.gguf` files, contains the OCR
-   processor runtime, contains `llama/gpu/` on Windows/Linux x64, and contains
-   the matching `@node-llama-cpp/*-vulkan` or `*-metal` prebuilt backend under
+   processor runtime (`llama-mtmd-cli` and `llama-server`), contains `llama/gpu/`
+   on Windows/Linux x64, and contains the matching
+   `@node-llama-cpp/*-vulkan` or `*-metal` prebuilt backend under
    `app.asar.unpacked`.
 9. Run the packaged self-test twice:
    - without model files, to confirm the app handles the missing-model state;
    - with `LICHEN_MODEL_DIR="$PWD/models"`, to exercise AI and OCR.
-10. Install on a clean user account, write an entry, import a page photo, export a
-    ZIP, purge the vault, and try the Performance switch.
-11. For itch.io, upload the platform artifact, set the project page and
-    screenshots, and state that model weights download on first run.
+10. Install on a clean user account, write an entry, import a page photo, run
+    **Look for threads** from the final overview, export a ZIP (confirm the
+    `threads` array and any Markdown thread sections), purge the vault, and try
+    the Performance switch.
+11. Upload the platform artifact to the GitHub release, attach the screenshots,
+    and state that model weights download on first run.
 
 ## Signing and distribution
 
@@ -64,7 +68,6 @@ platform-specific and `node-llama-cpp` does not cross-compile.
 ## Distribution links
 
 - Repository: https://github.com/DevTarlow/lichen-journal
-- Store: https://tarlow.itch.io/lichen-journal
 
 ## Model downloads
 

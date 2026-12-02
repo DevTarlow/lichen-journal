@@ -61,7 +61,7 @@ verified, report the failure instead of committing a red tree.
 | `npm run smoke:ocr` | Real MiniCPM-OCR read of the committed fixture | OCR/runtime changes |
 | `npm run smoke:jev` | Real MiniCPM-OCR Jev decision on a fixture crop (skips when the optional reader is absent) | Decision-server/Jev changes |
 | `npm run selftest` | Packaged-style vault + optional companion/OCR + export + network + purge self-test | Before packaging or after main-process changes |
-| `npm run model:verify` | SHA-256 and size of the three development GGUFs | Release and dependency work |
+| `npm run model:verify` | SHA-256 and size of the development GGUFs that are present (optional assets are skipped when absent) | Release and dependency work |
 | `npm run ocr:runtime:fetch` | Download the pinned llama.cpp OCR runtimes for this platform (processor plus the Vulkan video-card build where available) | Fresh checkout or packaging |
 | `npm run ocr:runtime:verify` | Start and verify the bundled processor and video-card OCR runtimes | Release and dependency work |
 | `npm run dist:dir` | Unpacked build for the current OS | Packaging checks |
@@ -82,8 +82,8 @@ clean, confirm the branch is `main`, then push `origin main` and verify the
 remote ref matches the local commit. Never claim a check that was not executed.
 
 **Before a release:** run `npm run model:verify`, `npm run ocr:runtime:verify`,
-`npm run smoke:ai`, `npm run smoke:ocr`, `npm test`, `npm run build`, the E2E
-suite, and a packaged `dist:dir` self-test. The packaged self-test should run both
+`npm run smoke:ai`, `npm run smoke:ocr`, `npm run smoke:jev`, `npm test`,
+`npm run build`, the E2E suite, and a packaged `dist:dir` self-test. The packaged self-test should run both
 without model files and with `LICHEN_MODEL_DIR="$PWD/models"` so the optional AI
 and OCR paths are exercised. For packaging or dependency changes, rebuild the
 installer/AppImage and repeat the packaged self-test.

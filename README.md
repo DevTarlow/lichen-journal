@@ -13,10 +13,6 @@ at a time — all running on the same machine, with no accounts and no cloud.
 ![Lichen Journal, light theme](screenshots/lichen-light.png)
 
 <p align="center">
-  <strong><a href="https://tarlow.itch.io/lichen-journal">Download or support Lichen Journal on itch.io →</a></strong>
-</p>
-
-<p align="center">
   <img src="screenshots/lichen-dark.png" alt="Lichen Journal, after-writing overview" width="49%" />
   <img src="screenshots/lichen-settings.png" alt="Lichen Journal vault settings" width="49%" />
 </p>
@@ -39,6 +35,52 @@ at a time — all running on the same machine, with no accounts and no cloud.
   processor and says so in one plain sentence. No driver setup is required.
 - **Yours to remove.** A two-step, typed-confirmation purge clears the database
   and recreates an empty vault. Exports are plain Markdown plus JSON.
+
+## Closed-loop on-device agents (MiniCPM Spark Program S2)
+
+Two small local loops replace the earlier single-pass calls. Both close the
+loop on the device: the model proposes, a deterministic local check decides, and
+the interface only ever shows what survived it.
+
+```text
+Photo intake                                            Vault threads
+
+photo (PNG/JPEG/WebP)                                    today's page
+      |                                                        |
+      v                                                        v
+normalize -> 0600 temp copy                      MiniCPM-V 4.7 plans <=2 checks
+      |                                                        |
+      v                                                        v
+MiniCPM-OCR 1.0 whole-page read                   read-only SQLite tools
+      |                                           (search / mood arc / tag / sentences)
+      v                                                        |
+band detection + passage alignment                             v
+      |                                           MiniCPM-V 4.7 proposes links + question
+      v                                                        |
+MiniCPM-OCR Jev scores each crop                              v
+      |                                           deterministic grounding gate
+ low score?                                                   |
+      +--> repair crop --> OCR 1.0 re-read --> re-score       +--> date must exist, not today
+      +--> still low --> MiniCPM-V 4.7 re-read --> re-score   +--> sentence number must resolve
+      +--> still low --> shown with its crop for the writer   +--> stored sentence replaces the quote
+      |                                                        |
+      v                                                        v
+review text + agent trace                          two verified past pages + one question
+                                                              |
+                                                              v
+                                                   SQLite threads table, export, purge
+```
+
+- The judge is a **decision model**: MiniCPM-OCR Jev answers "does this text match
+  this crop?" with a probability in one forward pass. Its scores are not
+  calibrated to an absolute correctness scale, so the 0.85 threshold is a product
+  choice and the raw score is shown in the trace. Without Jev, intake still runs
+  with a structural check and MiniCPM-V 4.7 vision, and says so.
+- The grounding gate is **not a model**. It reads SQLite and replaces every
+  anchor with the stored sentence, so a hallucinated date, sentence number, or
+  quote cannot reach the page.
+- Nothing here writes the journal body. Photo text and captions are added only
+  after you review the dialog; threads never edit the entry.
 
 ## Features
 
@@ -166,8 +208,10 @@ npm run dist             # Installer/AppImage for the current OS
 npm run smoke:ai         # Direct companion smoke test (reflection + metadata + palette)
 npm run smoke:ai:gpu     # Companion smoke on a host with a working video card
 npm run smoke:ocr        # Direct OCR smoke test on tests/fixtures/ocr-journal-page.png
+npm run smoke:jev        # Direct second-check reader smoke test (optional assets)
 npm run screenshots      # Rebuild and refresh screenshots/*.png from the current UI
 npm run selftest         # Electron end-to-end vault/AI/OCR/export/purge self-test
+npm run model:fetch -- --all   # Include the optional verification and vision files
 npm run model:verify     # Verify the development GGUF files that are present
 npm run ocr:runtime:fetch   # Download the pinned processor and video-card OCR runtimes
 npm run ocr:runtime:verify  # Verify the bundled OCR runtimes start
@@ -307,26 +351,46 @@ opens the photo importer.
 1. Pick a day. It defaults to the page you are reading and can be changed in the
    dialog.
 2. Choose a PNG, JPEG, or WebP photo of a page.
-3. **Read this page** runs MiniCPM-OCR 1.0 on the photo. A processor read
-   typically takes 10–30 seconds, depending on the photo and machine; a working
-   video card makes it faster. If the video-card read fails, that read is retried
-   on the processor automatically and the dialog says so.
-4. Review and edit the extracted text.
+3. **Read this page** runs the local intake agent. MiniCPM-OCR 1.0 reads the
+   page once; the page is then split into passage crops and each passage is
+   checked against its own crop. With the optional second-check reader installed,
+   MiniCPM-OCR Jev scores every crop; a doubtful passage is repaired locally and
+   re-read, and if it still fails it is escalated to MiniCPM-V 4.7 vision for one
+   focused attempt. A processor read typically takes 10–30 seconds before checks;
+   the checks add a few seconds per passage. If the video-card read fails, that
+   read is retried on the processor automatically and the dialog says so.
+4. Review the result. The dialog names what happened in one line, and any line
+   that still needs a person is shown with its own crop of the page. Click a
+   doubtful line to select exactly those words in the text.
 5. **Add to journal** creates the day's page, or adds the text below the words
    already on that day. Existing text is never replaced.
 
 The photo is read from a temporary normalized copy and is not stored in the
-vault. Only the reviewed text is saved. If the OCR model or projector is missing,
-the dialog says so, still lets you type the page by hand, and points to the
-download in Settings and the first-run setup. OCR is best on a single, evenly lit
-page; columns, tables, and handwriting may need corrections.
+vault. Every temporary crop is deleted before the dialog receives the result;
+only the small review images and the reviewed text stay in memory until the
+dialog closes. If the OCR model or projector is missing, the dialog says so,
+still lets you type the page by hand, and points to the download in Settings and
+the first-run setup. OCR is best on a single, evenly lit page; columns, tables,
+and handwriting may need corrections.
+
+A quiet **How the companion checked this** disclosure under the reviewed text
+lists the passes, the number of passages checked, which ones were repaired or
+re-read with page vision, and whether the processor or the video card did the
+work.
 
 ![Add a page from a photo](screenshots/lichen-photo-import.png)
 
 ## The local companion
 
 - Runtime: [`node-llama-cpp`](https://github.com/withcatai/node-llama-cpp) 3.22
-  for text, plus a bundled llama.cpp b12909 `llama-mtmd-cli` for photo OCR.
+  for text, plus a bundled llama.cpp b12909 `llama-mtmd-cli` for photo OCR and a
+  bundled `llama-server` for the optional MiniCPM-OCR Jev decision model. That
+  server is started only for a photo import, is bound to `127.0.0.1`, and is
+  reachable only from the main process.
+- Optional second checks: MiniCPM-OCR Jev scores whether the text matches the
+  page crop in one forward pass, and the MiniCPM-V 4.7 vision projector lets a
+  doubtful line be re-read. Both are separate, optional downloads; page intake
+  degrades one step at a time without them.
 - Model: MiniCPM-V 4.7 1B Instruct, root Q4_K_M GGUF (thinking disabled),
   downloaded on first run and loaded lazily on the first AI action.
 - Context: 4096 tokens; entry text is truncated to a safe prompt budget before
@@ -343,7 +407,16 @@ page; columns, tables, and handwriting may need corrections.
 - Threads: up to 8 CPU threads for the processor path to balance speed and system
   responsiveness.
 - All generations are serialized. Requests can be cancelled. Reflections stream
-  into the companion card and are saved in the vault when complete.
+  into the companion card and are saved in the vault when complete. Sampling
+  uses a mild repeat penalty and `minP` 0 so short answers stop looping without
+  losing their calm tone.
+- The **Threads** loop runs in the same queue: it plans at most two read-only
+  vault checks, runs them in the main process, and then verifies every proposed
+  past page deterministically. A cited date must exist in SQLite, cannot be
+  today, and its sentence number must resolve; the stored sentence replaces the
+  model's paraphrase. If the model names nothing it can back up, a deterministic
+  picker chooses the line from the pages the checks actually returned. Nothing
+  unverified is ever shown.
 - Reflection answers live in the same local SQLite vault, one row per answered
   question. Saving an answer never edits the entry body, and editing an answer
   updates it in place.
@@ -465,6 +538,15 @@ Unit/integration coverage includes:
 - model catalog/path precedence, multi-file download queues, resume, cancellation,
   checksum failure, and folder import;
 - OCR text cleanup, runtime arguments, page merging, and runtime path resolution;
+- page geometry (band detection, paragraph grouping, text alignment), local crop
+  repair, and the self-healing intake state machine, including thresholds,
+  best-of-N, retry budgets, cancellation, and temp-crop cleanup;
+- MiniCPM-OCR Jev response parsing, decision-server arguments and lifecycle, and
+  the pure-JS text renderer and PNG encoder it needs;
+- read-only vault tools and their budgets, tolerant tool-call parsing (flattened
+  and malformed JSON), deterministic grounding (dropped dates, today, bad
+  sentence numbers, verbatim replacement, quote scrubbing), and the threads
+  migration/export/purge path;
 - performance settings, platform capabilities, probe output/timeout handling, the
   GPU-to-processor fallback controller, and non-technical error messages;
 - after-writing overview stage completion, including the difference between a
@@ -686,6 +768,12 @@ the `dev`/E2E launch URL.
 - The 1B companion is intentionally small. It can produce bland, repetitive, or
   inaccurate language; reflection questions and the answers you save stay with the
   page so you can ignore, reread, or edit them.
+- The second-check reader's scores are relative, not calibrated: they rank
+  readings well but do not guarantee that a passage is correct. The gate guarantees
+  only that every shown past page and quoted line exists in your vault.
+- The optional verification and vision files are not required. Without them photo
+  intake reads once, shows doubtful lines with their crops, and does not check
+  them against a reader.
 - Photo OCR is a convenience, not a transcription guarantee. Handwriting, dense
   tables, columns, and low-light photos may need correction. The original photo is
   not kept in the vault.
@@ -704,6 +792,3 @@ Lichen Journal is free and open-source software licensed under the
 in [LICENSE](LICENSE). Third-party components and the downloaded MiniCPM models
 retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 and [models/README.md](models/README.md).
-
-If you find the project useful, you can also
-[buy or support it on itch.io](https://tarlow.itch.io/lichen-journal).
