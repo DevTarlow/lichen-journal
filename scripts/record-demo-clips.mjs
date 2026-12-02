@@ -428,8 +428,8 @@ async function recordClipPhotoIntake(photoPath, outName = 'clip-photo-intake') {
   }
 }
 
-async function recordClipPastEchoes() {
-  console.log('\n[demo] Recording Clip 2 — Grounded Past Echoes...');
+async function recordClipPastEchoes({ outName = 'clip-past-echoes', walkReviewSteps = false } = {}) {
+  console.log(`\n[demo] Recording Past Echoes (${outName}, walkReviewSteps=${walkReviewSteps})...`);
   const userDataDir = makeTempDir('lichen-demo-clip2-');
   const framesDir = makeTempDir('lichen-frames-clip2-');
 
@@ -449,7 +449,7 @@ async function recordClipPastEchoes() {
     await recorder.start();
 
     // 1. Show Today's unfinished entry ("The pace of the cedar bench").
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(walkReviewSteps ? 900 : 1000);
 
     // 2. Click "Finish page".
     await page.getByRole('button', { name: 'Finish page' }).click();
@@ -465,13 +465,36 @@ async function recordClipPastEchoes() {
     await overviewPane.evaluate((el) => {
       el.scrollTop = 0;
     });
-    await page.waitForTimeout(1800);
+
+    if (walkReviewSteps) {
+      // Show summary quote, key lines, and tiles at the top.
+      await page.waitForTimeout(1000);
+
+      // Step through review controls: adjust Mood (+1 or leaf), then apply a Page color swatch.
+      const moodPlus = page.getByTestId('overview-mood-plus');
+      const moodMinus = page.getByTestId('overview-mood-minus');
+      if (await moodPlus.isEnabled().catch(() => false)) {
+        await moodPlus.click();
+      } else if (await moodMinus.isEnabled().catch(() => false)) {
+        await moodMinus.click();
+      }
+      await page.waitForTimeout(950);
+
+      const swatches = page.locator('.overview-tile-swatches .palette-swatch');
+      const swatchCount = await swatches.count();
+      if (swatchCount > 0) {
+        await swatches.nth(swatchCount > 1 ? 1 : 0).click();
+        await page.waitForTimeout(950);
+      }
+    } else {
+      await page.waitForTimeout(1800);
+    }
 
     // 3. Scroll down to Past echoes card and click "Find past echoes".
     const threadsCard = page.getByTestId('threads-card');
     const findEchoesBtn = threadsCard.getByRole('button', { name: 'Find past echoes' });
     await findEchoesBtn.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(550);
+    await page.waitForTimeout(500);
     await findEchoesBtn.click();
     await page.waitForTimeout(300);
     recorder.beginSpinner();
@@ -484,11 +507,11 @@ async function recordClipPastEchoes() {
     recorder.endSpinner();
 
     const linksCount = await threadsCard.locator('[data-testid="threads-links"] li').count();
-    console.log(`[demo] Clip 2 verified links=${linksCount}`);
+    console.log(`[demo] ${outName} verified links=${linksCount}`);
 
     // Scroll so Past echoes card & verified quotes are well-framed.
     await threadsCard.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(walkReviewSteps ? 1500 : 1800);
 
     // 4. Open "Show check details" and hold ~3.2s so SQLite/FTS5 tool calls & grounding verification are visible.
     const traceToggle = threadsCard.getByTestId('agent-trace-toggle');
@@ -498,18 +521,18 @@ async function recordClipPastEchoes() {
     const traceBody = threadsCard.getByTestId('agent-trace-body');
     await traceBody.waitFor({ state: 'visible', timeout: 10_000 });
     const traceText = await traceBody.textContent().catch(() => '');
-    console.log(`[demo] Clip 2 trace="${traceText.replace(/\s+/g, ' ').trim()}"`);
+    console.log(`[demo] ${outName} trace="${traceText.replace(/\s+/g, ' ').trim()}"`);
 
     const scrollHeight = await overviewPane.evaluate((el) => el.scrollHeight);
     await smoothScroll(overviewPane, scrollHeight);
-    await page.waitForTimeout(3200);
+    await page.waitForTimeout(3100);
 
     const recording = await recorder.stop();
     return encodeClip({
-      name: 'clip-past-echoes',
+      name: outName,
       ...recording,
-      targetSec: 13.2,
-      maxSec: 14.5
+      targetSec: walkReviewSteps ? 13.8 : 13.2,
+      maxSec: 14.8
     });
   } finally {
     await app.close().catch(() => {});
@@ -530,7 +553,16 @@ async function main() {
     await recordClipPhotoIntake(photoPath, clip1Name);
   }
   if (arg === 'all' || arg === 'clip2') {
-    await recordClipPastEchoes();
+    await recordClipPastEchoes({
+      outName: process.argv[3] && arg === 'clip2' ? process.argv[3] : 'clip-past-echoes',
+      walkReviewSteps: false
+    });
+  }
+  if (arg === 'clip2-review') {
+    await recordClipPastEchoes({
+      outName: process.argv[3] || 'clip-past-echoes-review',
+      walkReviewSteps: true
+    });
   }
 }
 
