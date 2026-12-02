@@ -56,6 +56,10 @@ function devResetEnabled() {
 }
 const BACKGROUND = { light: '#f3eee1', dark: '#111713' };
 const MAX_PREVIEW_WIDTH = 1200;
+// The renderer-side WebP fallback draws the photo into a canvas, so cap the
+// decoded copy at a sane long edge instead of allocating the full camera size.
+const MAX_FALLBACK_IMAGE_DIMENSION = 4096;
+const NORMALIZED_PHOTO_JPEG_QUALITY = 92;
 const MAX_NORMALIZED_IMAGE_BYTES = 60 * 1024 * 1024;
 const PHOTO_TOKEN_TTL_MS = 10 * 60 * 1000;
 
@@ -664,11 +668,18 @@ function registerIpc() {
           const img = new Image();
           img.onload = () => {
             try {
+              const sourceWidth = img.naturalWidth || img.width || 1;
+              const sourceHeight = img.naturalHeight || img.height || 1;
+              const scale = Math.min(
+                1,
+                ${MAX_FALLBACK_IMAGE_DIMENSION} / Math.max(sourceWidth, sourceHeight)
+              );
               const canvas = document.createElement('canvas');
-              canvas.width = img.naturalWidth || img.width;
-              canvas.height = img.naturalHeight || img.height;
+              canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+              canvas.height = Math.max(1, Math.round(sourceHeight * scale));
               const ctx = canvas.getContext('2d');
-              ctx.drawImage(img, 0, 0);
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
               resolve(canvas.toDataURL('image/png'));
             } catch {
               resolve('');
@@ -678,7 +689,10 @@ function registerIpc() {
           img.src = ${JSON.stringify(srcUrl)};
         })
       `);
-      if (typeof pngUrl === 'string' && pngUrl.startsWith('data:image/png')) {
+      if (
+        typeof pngUrl === 'string' &&
+        (pngUrl.startsWith('data:image/png') || pngUrl.startsWith('data:image/jpeg'))
+      ) {
         return nativeImage.createFromDataURL(pngUrl);
       }
     } catch {
@@ -742,12 +756,16 @@ function registerIpc() {
       throw new OcrEngineError('INVALID_IMAGE', 'That photo is too small to read.');
     }
 
+    // Decode once here: this JPEG is the normalized photo handed to the reader,
+    // so ocr:recognize does not decode the same file a second time.
+    const normalized = image.toJPEG(NORMALIZED_PHOTO_JPEG_QUALITY);
     const token = crypto.randomBytes(24).toString('hex');
     pendingImages.set(token, {
       filePath,
       fileName: path.basename(filePath),
       bytes: stat.size,
-      expiresAt: Date.now() + PHOTO_TOKEN_TTL_MS
+      expiresAt: Date.now() + PHOTO_TOKEN_TTL_MS,
+      normalized
     });
     return {
       canceled: false,
@@ -772,21 +790,20 @@ function registerIpc() {
       );
     }
 
-    const image = await loadNativeImage(item.filePath);
-    if (!image || image.isEmpty()) {
+    const normalized = item.normalized;
+    if (!normalized || !normalized.length) {
       pendingImages.delete(safeToken);
       throw new OcrEngineError('INVALID_IMAGE', 'That photo could not be opened. Choose it again.');
     }
-    const png = image.toPNG();
-    if (!png.length || png.length > MAX_NORMALIZED_IMAGE_BYTES) {
+    if (normalized.length > MAX_NORMALIZED_IMAGE_BYTES) {
       throw new OcrEngineError('IMAGE_TOO_LARGE', 'That photo is too large to process.');
     }
 
     const tempPath = path.join(
       app.getPath('temp'),
-      `lichen-ocr-${crypto.randomBytes(8).toString('hex')}.png`
+      `lichen-ocr-${crypto.randomBytes(8).toString('hex')}.jpg`
     );
-    fs.writeFileSync(tempPath, png, { mode: 0o600 });
+    fs.writeFileSync(tempPath, normalized, { mode: 0o600 });
     tempOcrImages.add(tempPath);
     const controller = new AbortController();
     activePhotoReads.set(safeRequestId, controller);

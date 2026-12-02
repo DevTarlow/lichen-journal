@@ -11,6 +11,7 @@ const ROOT = process.cwd();
 const require = createRequire(path.join(ROOT, 'e2e', 'app.spec.js'));
 const { Vault } = require('../src/main/db.js');
 const { computeCapabilities } = require('../src/main/compute-utils.js');
+const sharp = require('sharp');
 const BODY = 'The moss by the river was bright after the rain. I felt quiet and a little hopeful.';
 
 const COMPANION_MODEL_FILE = 'MiniCPM-V-4_7-1B-Q4_K_M.gguf';
@@ -1118,6 +1119,44 @@ test('adds a page from a photo without replacing existing words', async () => {
     const body = await page.getByLabel('Journal entry').inputValue();
     expect(body).toContain('Existing words.');
     expect(body).toMatch(/LICHEN JOURNAL/i);
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('reads WebP page photos through the renderer fallback and clamps huge canvases', async () => {
+  test.setTimeout(90_000);
+  const userDataDir = makeUserDataDir();
+  const webpDir = path.join(userDataDir, 'webp-fixtures');
+  fs.mkdirSync(webpDir, { recursive: true });
+  const fixture = path.join(ROOT, 'tests', 'fixtures', 'ocr-journal-page.png');
+  const large = path.join(webpDir, 'page-large.webp');
+  const normal = path.join(webpDir, 'page-normal.webp');
+  await sharp(fixture).resize(5500, 3850).webp({ quality: 88 }).toFile(large);
+  await sharp(fixture).webp({ quality: 90 }).toFile(normal);
+
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    await app.evaluate(
+      ({ dialog }, paths) => {
+        let next = 0;
+        dialog.showOpenDialog = async () => ({
+          canceled: false,
+          filePaths: [paths[Math.min(next++, paths.length - 1)]]
+        });
+      },
+      [large, normal]
+    );
+
+    await page.getByRole('button', { name: 'Add a page from a photo' }).click();
+    await page.getByRole('button', { name: 'Choose a photo' }).click();
+    await expect(page.getByAltText('Selected page preview')).toBeVisible();
+    await expect(page.getByText('4096 × 2867')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Choose another photo' }).click();
+    await expect(page.getByText('1000 × 700')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});

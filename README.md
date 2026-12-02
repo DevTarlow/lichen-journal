@@ -21,7 +21,7 @@ Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and
 - **Offline after setup.** Model weights are downloaded once from Hugging Face on first run (or imported from local files). After that, packaged builds block every HTTP(S), WebSocket, and DNS request at the Electron session layer. No telemetry, sync, accounts, remote fonts, or auto-updater.
 - **A companion, not a ghostwriter.** **MiniCPM-V 4.7 1B** offers reflection questions, mood/theme metadata, color palettes, and grounded vault threads—it never writes into or overwrites your journal body.
 - **Processor-first, video card optional.** Windows and Linux run on the CPU by default and can opt into Vulkan acceleration after a verified child-process probe; Apple Silicon uses Metal automatically. Any acceleration or model failure falls back cleanly and never blocks journaling.
-- **Yours to export or purge.** Export everything as clean Markdown (YAML frontmatter) plus `metadata.json` in a ZIP archive, or wipe the database with two-step typed (`PURGE`) confirmation.
+- **Yours to export or purge.** Export everything as clean Markdown (YAML frontmatter) plus `metadata.json` in a ZIP archive, or wipe the database with two-step typed (`DELETE`) confirmation.
 
 ---
 

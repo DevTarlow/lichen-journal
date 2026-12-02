@@ -29,6 +29,7 @@ function createPhotoIntake({
 
   let server = null;
   let disposed = false;
+  let activeSessions = 0;
 
   const assets = () => {
     if (!modelStore) return {};
@@ -56,7 +57,12 @@ function createPhotoIntake({
       projectorPath: paths.jevProjector,
       computeMode: readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu',
       threads: readerStatus.threads || 8,
-      idleTimeoutMs: 120_000
+      // The decision server is scoped to the photo import that started it, not
+      // to a fixed idle window: on a slow CPU the whole-page read can outlast
+      // any short timer before the first score arrives. run() stops it in its
+      // finally, so the cold start (about 1.3 s on the reference machine) is
+      // paid once per import and the model never stays resident between them.
+      idleTimeoutMs: 0
     });
     return server;
   }
@@ -85,6 +91,7 @@ function createPhotoIntake({
     let judge = null;
     if (state.verificationReady && paths.jevModel && paths.jevProjector) {
       decisionServer = ensureServer();
+      activeSessions += 1;
       decisionStartup = decisionServer.ensureStarted().catch((error) => {
         notes.push(photoReaderCopy.notes.validationUnavailable);
         throw error;
@@ -167,6 +174,16 @@ function createPhotoIntake({
       };
     } finally {
       await cropStore.removeAll();
+      if (decisionServer) {
+        activeSessions = Math.max(0, activeSessions - 1);
+        if (activeSessions === 0) {
+          try {
+            await decisionServer.stop('session');
+          } catch {
+            // A failed stop must never fail the read; shutdown retries on quit.
+          }
+        }
+      }
     }
   }
 

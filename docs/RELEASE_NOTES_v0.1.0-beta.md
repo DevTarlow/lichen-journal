@@ -11,7 +11,7 @@ This first public beta ships for open-source evaluation and the **MiniCPM Spark 
 - **Air-gapped SQLite vault**
   - One page per local calendar day stored in a single `vault/lichen_journal.sqlite` file (SQLite WAL + FTS5 full-text search, tags, calendar, and privacy page-turn cover).
   - Packaged builds block every outbound HTTP(S), WebSocket, and DNS request at the Electron session layer outside the explicit, pinned model downloader.
-  - Full data ownership: Markdown + `metadata.json` ZIP export and two-step typed (`PURGE`) database wipe.
+  - Full data ownership: Markdown + `metadata.json` ZIP export and two-step typed (`DELETE`) database wipe.
 - **Self-Healing Photo Intake (`MiniCPM-OCR 1.0` + `MiniCPM-OCR Jev` + `MiniCPM-V 4.7`)**
   - Import PNG, JPEG, or WebP photos of handwritten or printed pages locally without saving the photo to disk or the vault.
   - Closed-loop verification: **MiniCPM-OCR 1.0** reads the page, **MiniCPM-OCR Jev** (served on loopback `127.0.0.1` via bundled `llama-server`) scores each passage crop, low-confidence lines are repaired and re-read or escalated to **MiniCPM-V 4.7** vision, and any line that still needs human eyes is shown as a clickable crop review card.
@@ -37,16 +37,18 @@ This first public beta ships for open-source evaluation and the **MiniCPM Spark 
 
 ## Linux x64 artifact & SHA-256 checksum
 
-Make the AppImage executable (`chmod +x Lichen-Journal-1.0.0-Linux-x86_64.AppImage`) and run it directly:
+Make the AppImage executable (`chmod +x Lichen-Journal-0.1.0-Linux-x86_64.AppImage`) and run it directly:
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `Lichen-Journal-1.0.0-Linux-x86_64.AppImage` | 229 MB | `d5a47572ef665ee96bc6ae7b61f9c85988b01942c40649b4823175211c8c7bef` |
+| `Lichen-Journal-0.1.0-Linux-x86_64.AppImage` | 239,614,331 bytes (228.5 MiB) | `8a6243969ff1937a4c30ca8f00620b5fe73b5e8e3df27ffb016a717038108bc6` |
+
+The SHA-256 above is for the exact uploaded file in this release; if the copy you downloaded hashes differently, download it again.
 
 Verify locally with:
 
 ```bash
-sha256sum Lichen-Journal-1.0.0-Linux-x86_64.AppImage
+sha256sum Lichen-Journal-0.1.0-Linux-x86_64.AppImage
 ```
 
 > **Note:** This beta ships an unsigned Linux x64 AppImage. Windows and macOS artifacts can be built from source on their target OS (`npm run dist:win` / `npm run dist:mac`; see `docs/release.md`). The SQLite vault is intentionally unencrypted—rely on full-disk encryption for encryption at rest.
