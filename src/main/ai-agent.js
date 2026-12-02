@@ -14,13 +14,108 @@ const {
 } = require('./ai-utils');
 const {
   THREADS_SYNTH_SYSTEM_PROMPT,
+  THREADS_QUESTION_SYSTEM_PROMPT,
   threadsPlanSystemPrompt,
   threadsPlanPrompt,
-  threadsSynthPrompt
+  threadsSynthPrompt,
+  threadsQuestionPrompt
 } = require('./ai-prompts');
+const { numberSentences } = require('./ai-prompts');
 const { callTool, resultRows } = require('./agent-tools');
 
-const MAX_MODEL_STEPS = 3;
+const MAX_MODEL_STEPS = 4;
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'was', 'were', 'are', 'have',
+  'has', 'had', 'but', 'not', 'you', 'your', 'his', 'her', 'its', 'our',
+  'they', 'them', 'then', 'than', 'when', 'what', 'which', 'who', 'how',
+  'why', 'all', 'any', 'can', 'could', 'would', 'should', 'just', 'very',
+  'felt', 'feel', 'feeling', 'little', 'some', 'more', 'much', 'out', 'into',
+  'about', 'from', 'after', 'before', 'again', 'still', 'today'
+]);
+
+function contentTokens(value) {
+  return (String(value == null ? '' : value).toLowerCase().match(/[\p{L}\p{N}']+/gu) || []).filter(
+    (token) => token.length > 2 && !STOP_WORDS.has(token)
+  );
+}
+
+function overlapScore(a, b) {
+  const other = new Set(contentTokens(b));
+  return contentTokens(a).filter((token) => other.has(token)).length;
+}
+
+/**
+ * Deterministic grounding assist: when the model does not name a page it can
+ * back up, fall back to the pages the local checks actually returned and pick
+ * the line that shares the most real words with today's entry. The result goes
+ * through the same gate, so it can only ever be a stored sentence.
+ */
+function pickAnchors(results, { text = '', getEntry, maxLinks = 2 } = {}) {
+  const candidates = new Map();
+  for (const result of Array.isArray(results) ? results : []) {
+    if (
+      result &&
+      result.tool === 'get_entry_sentences' &&
+      typeof result.date === 'string' &&
+      Array.isArray(result.sentences) &&
+      result.sentences.length
+    ) {
+      candidates.set(
+        result.date,
+        result.sentences.map((sentence) => ({
+          index: Number(sentence.index),
+          text: String(sentence.text || '')
+        }))
+      );
+    }
+  }
+  for (const result of Array.isArray(results) ? results : []) {
+    for (const match of (result && result.matches) || []) {
+      if (!match || typeof match.date !== 'string' || candidates.has(match.date)) continue;
+      let entry = null;
+      try {
+        entry = getEntry(match.date);
+      } catch {
+        entry = null;
+      }
+      if (!entry || typeof entry.body !== 'string') continue;
+      const { sentences } = numberSentences(entry.body);
+      candidates.set(
+        match.date,
+        sentences.map((sentenceText, index) => ({ index: index + 1, text: sentenceText }))
+      );
+    }
+  }
+
+  const scored = [];
+  for (const [date, sentences] of candidates) {
+    for (const sentence of sentences) {
+      if (!Number.isInteger(sentence.index) || !sentence.text) continue;
+      const score = overlapScore(text, sentence.text);
+      if (score <= 0) continue;
+      const shared = contentTokens(text).filter((token) =>
+        contentTokens(sentence.text).includes(token)
+      );
+      scored.push({ date, sentenceIndex: sentence.index, score, shared });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.date.localeCompare(b.date));
+
+  const links = [];
+  const usedDates = new Set();
+  for (const item of scored) {
+    if (usedDates.has(item.date)) continue;
+    usedDates.add(item.date);
+    const shared = [...new Set(item.shared)].slice(0, 3).join(', ');
+    links.push({
+      date: item.date,
+      sentenceIndex: item.sentenceIndex,
+      note: shared ? `shared thread: ${shared}` : ''
+    });
+    if (links.length >= Math.max(1, maxLinks)) break;
+  }
+  return links;
+}
 const MAX_PLAN_CHARS = 2400;
 const DEFAULT_TOOL_CALLS = 2;
 const DEFAULT_RETRIES = 1;
@@ -106,6 +201,30 @@ async function runThreadsAgent({
       });
     }
   }
+  // The plan usually finds candidate pages by words; a citation needs the
+  // numbered sentences of that page. Fetch them deterministically (one extra
+  // read-only call) instead of hoping the model planned it.
+  if (!results.some((result) => result.tool === 'get_entry_sentences')) {
+    const candidate = results
+      .flatMap((result) => (Array.isArray(result.matches) ? result.matches : []))
+      .find((match) => match && match.date);
+    if (candidate) {
+      try {
+        const extra = callTool(tools, {
+          name: 'get_entry_sentences',
+          args: { date: candidate.date }
+        });
+        results.push(extra);
+        trace.tools.push({
+          name: 'get_entry_sentences',
+          args: { date: candidate.date },
+          rows: resultRows(extra)
+        });
+      } catch {
+        // Without exact lines the synthesis can only return no links.
+      }
+    }
+  }
   trace.steps.push(
     traceStep(
       'tools',
@@ -121,15 +240,19 @@ async function runThreadsAgent({
     const raw = await complete({
       systemPrompt: THREADS_SYNTH_SYSTEM_PROMPT,
       prompt: threadsSynthPrompt(text, { results, retry: isRetry }),
-      maxTokens: 340,
-      temperature: isRetry ? 0.3 : 0.4,
-      responsePrefix: '{"links":['
+      maxTokens: 400,
+      // A low temperature keeps the JSON shape; a bare "{" prefix starts the
+      // object without the model repeating a wrapper it cannot close.
+      temperature: 0.1,
+      responsePrefix: '{'
     });
     return parseJsonObject(raw) || {};
   };
 
+  const droppedAll = [];
   let proposal = await synthesize(false);
   let verified = verifyThreads(proposal, { getEntry, excludeDate: date });
+  droppedAll.push(...verified.dropped);
   let question = cleanThreadQuestion(proposal.question);
   let attempt = 0;
   while ((!verified.links.length || !question) && attempt < retries) {
@@ -137,15 +260,53 @@ async function runThreadsAgent({
     trace.retries = attempt;
     proposal = await synthesize(true);
     const next = verifyThreads(proposal, { getEntry, excludeDate: date });
+    droppedAll.push(...next.dropped);
     if (next.links.length) verified = next;
     const nextQuestion = cleanThreadQuestion(proposal.question);
     if (nextQuestion) question = nextQuestion;
   }
 
+  // If the model named nothing it could back up, use the pages the checks
+  // actually returned and let the gate verify their stored lines.
+  if (!verified.links.length) {
+    const picked = pickAnchors(results, { text, getEntry });
+    if (picked.length) {
+      const gated = verifyThreads({ links: picked }, { getEntry, excludeDate: date });
+      droppedAll.push(...gated.dropped);
+      if (gated.links.length) {
+        verified = gated;
+        trace.steps.push(
+          traceStep(
+            'anchor',
+            'Matched the pages to their own lines',
+            `${gated.links.length} past ${gated.links.length === 1 ? 'page' : 'pages'} · exact lines`
+          )
+        );
+      }
+    }
+  }
+
+  // The links are grounded now; if the model wrote no usable question, ask for
+  // exactly one against the verified lines.
+  if (!question && verified.links.length) {
+    try {
+      const raw = await complete({
+        systemPrompt: THREADS_QUESTION_SYSTEM_PROMPT,
+        prompt: threadsQuestionPrompt(text, { links: verified.links }),
+        maxTokens: 140,
+        temperature: 0.3,
+        responsePrefix: '{'
+      });
+      question = cleanThreadQuestion((parseJsonObject(raw) || {}).question);
+    } catch {
+      question = '';
+    }
+  }
+
   const anchors = verified.links.map((link) => link.anchor);
   question = question ? scrubUnverifiedQuotes(question, anchors) : '';
   trace.linksVerified = verified.links.length;
-  trace.dropped = verified.dropped.length;
+  trace.dropped = droppedAll.length;
   trace.steps.push(
     traceStep(
       'verify',
@@ -160,7 +321,7 @@ async function runThreadsAgent({
     question,
     links: verified.links,
     trace,
-    dropped: verified.dropped
+    dropped: droppedAll
   };
 }
 
@@ -169,5 +330,8 @@ module.exports = {
   MAX_PLAN_CHARS,
   DEFAULT_TOOL_CALLS,
   DEFAULT_RETRIES,
+  contentTokens,
+  overlapScore,
+  pickAnchors,
   runThreadsAgent
 };

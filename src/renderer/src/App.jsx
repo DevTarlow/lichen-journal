@@ -804,6 +804,29 @@ export default function App() {
     return companion.extractMetadata(selectedDateRef.current, draftRef.current.body);
   }, [companion, flushDraft]);
 
+  const runThreads = useCallback(async () => {
+    if (companion.busy || !draftRef.current.body.trim()) return null;
+    try {
+      await flushDraft();
+    } catch {
+      return null;
+    }
+    return companion.threads(selectedDateRef.current, draftRef.current.body);
+  }, [companion, flushDraft]);
+
+  const answerThreadQuestion = useCallback(
+    (question) => {
+      if (!question) return;
+      openAnswerModal({
+        date: selectedDateRef.current,
+        question,
+        answer: '',
+        mode: 'add'
+      });
+    },
+    [openAnswerModal]
+  );
+
   const runMoodPalette = useCallback(async () => {
     if (companion.busy || !draftRef.current.body.trim()) return null;
     try {
@@ -1090,6 +1113,9 @@ export default function App() {
             onMoodPalette={runMoodPalette}
             onSetMood={handleSetMood}
             onApplyAccent={setAccentColor}
+            onFindThreads={runThreads}
+            onSelectDate={selectDate}
+            onAnswerQuestion={answerThreadQuestion}
             onOpenSettings={openSettings}
           />
         </div>

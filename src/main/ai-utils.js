@@ -350,6 +350,16 @@ function normalizePaletteResult(raw, { text = '', mood = null } = {}) {
 // ---------------------------------------------------------------------------
 
 const MAX_THREAD_LINKS = 2;
+const TOOL_CALL_KEYS = new Set([
+  'tool',
+  'name',
+  'tool_name',
+  'function',
+  'args',
+  'arguments',
+  'params',
+  'input'
+]);
 const MAX_TOOL_CALLS = 2;
 const MAX_THREAD_NOTE_CHARS = 160;
 
@@ -358,10 +368,10 @@ function normalizeToolCalls(list, { maxCalls = MAX_TOOL_CALLS, allowedNames = nu
   for (const item of Array.isArray(list) ? list : []) {
     if (!item || typeof item !== 'object') continue;
     let name = item.tool ?? item.name ?? item.tool_name ?? '';
-    let argsRaw = item.args ?? item.arguments ?? item.params ?? item.input ?? {};
+    let argsRaw = item.args ?? item.arguments ?? item.params ?? item.input ?? null;
     if (!name && item.function && typeof item.function === 'object') {
       name = item.function.name ?? '';
-      argsRaw = item.function.arguments ?? {};
+      argsRaw = item.function.arguments ?? null;
     }
     name = typeof name === 'string' ? name.trim() : '';
     if (!name) continue;
@@ -376,6 +386,15 @@ function normalizeToolCalls(list, { maxCalls = MAX_TOOL_CALLS, allowedNames = nu
       }
     } else if (argsRaw && typeof argsRaw === 'object' && !Array.isArray(argsRaw)) {
       args = argsRaw;
+    }
+    // Small models often flatten the arguments next to the tool name, for
+    // example {"tool":"search_entries_fts","query":"moss"}. Treat the remaining
+    // keys as the arguments rather than running the tool with nothing.
+    if (!Object.keys(args).length) {
+      for (const [key, value] of Object.entries(item)) {
+        if (TOOL_CALL_KEYS.has(key)) continue;
+        args[key] = value;
+      }
     }
     calls.push({ name, args });
     if (calls.length >= Math.max(0, maxCalls)) break;
@@ -416,7 +435,44 @@ function parseToolPlan(raw, { maxCalls = MAX_TOOL_CALLS, allowedNames = null } =
       }
     }
   }
-  return { calls: normalizeToolCalls(list, { maxCalls, allowedNames }) };
+  const calls = normalizeToolCalls(list, { maxCalls, allowedNames });
+  if (!calls.length && allowedNames && allowedNames.length) {
+    // A small model can emit JSON that does not parse at all, for example
+    // {"calls":[["search_entries_fts","query":"moss"]]}. Recover the tool name
+    // and its known arguments from the text rather than dropping the step.
+    const loose = extractLooseToolCall(text, allowedNames);
+    if (loose) calls.push(loose);
+  }
+  return { calls };
+}
+
+const LOOSE_ARG_KEYS = Object.freeze([
+  'query',
+  'tag',
+  'date',
+  'beforeDate',
+  'excludeDate',
+  'days',
+  'limit'
+]);
+
+function extractLooseToolCall(raw, allowedNames) {
+  const text = String(raw || '');
+  const name = allowedNames.find((candidate) => text.includes(candidate));
+  if (!name) return null;
+  const args = {};
+  for (const key of LOOSE_ARG_KEYS) {
+    const stringMatch = text.match(new RegExp(`["']${key}["']\\s*[:=]\\s*["']([^"']{1,120})["']`, 'i'));
+    if (stringMatch) {
+      args[key] = stringMatch[1].trim();
+      continue;
+    }
+    const numberMatch = text.match(new RegExp(`["']${key}["']\\s*[:=]\\s*(\\d{1,3})`, 'i'));
+    if (numberMatch) {
+      args[key] = key === 'limit' || key === 'days' ? Number(numberMatch[1]) : numberMatch[1];
+    }
+  }
+  return Object.keys(args).length ? { name, args } : null;
 }
 
 function normalizeThreadNote(value) {
@@ -508,8 +564,8 @@ function cleanThreadQuestion(raw) {
   text = text.replace(/^(?:companion|assistant|question|reflection|thread)\s*:\s*/i, '');
   text = text.replace(/^["'\u201c\u201d\u2018\u2019]+/, '').replace(/["'\u201c\u201d\u2018\u2019]+$/, '');
   const questionIndex = text.indexOf('?');
-  if (questionIndex !== -1) text = text.slice(0, questionIndex + 1);
-  text = collapseRepeats(text).trim();
+  if (questionIndex === -1) return '';
+  text = collapseRepeats(text.slice(0, questionIndex + 1)).trim();
   return Array.from(text).slice(0, 320).join('');
 }
 
@@ -548,6 +604,7 @@ module.exports = {
   MAX_TOOL_CALLS,
   MAX_THREAD_NOTE_CHARS,
   normalizeToolCalls,
+  extractLooseToolCall,
   parseToolPlan,
   verifyThreads,
   scrubUnverifiedQuotes,

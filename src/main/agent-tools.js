@@ -99,11 +99,24 @@ function createVaultTools(vault) {
         const safeQuery = requireQuery(query);
         const safeLimit = clampInt(limit, 1, MAX_ROWS, MAX_ROWS);
         const result = vault.searchEntries({ query: safeQuery, limit: MAX_ROWS });
-        const matches = exclude(result.entries || [], excludeDate).slice(0, safeLimit);
+        let entries = exclude(result.entries || [], excludeDate);
+        // FTS joins words with AND, which is too strict for a theme made of
+        // several felt words. When the strict search is empty, look for the
+        // individual words and keep whatever the vault actually has.
+        if (!entries.length) {
+          const seen = new Map();
+          for (const token of safeQuery.split(/\s+/).filter((word) => word.length >= 3).slice(0, 4)) {
+            for (const row of vault.searchEntries({ query: token, limit: MAX_ROWS }).entries || []) {
+              if (row.date === excludeDate || seen.has(row.date)) continue;
+              seen.set(row.date, row);
+            }
+          }
+          entries = [...seen.values()];
+        }
         return {
           tool: 'search_entries_fts',
           query: safeQuery,
-          matches: matches.map(compactEntry)
+          matches: entries.slice(0, safeLimit).map(compactEntry)
         };
       }
     },

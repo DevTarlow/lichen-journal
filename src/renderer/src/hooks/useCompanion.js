@@ -144,6 +144,28 @@ export function useCompanion({ onEntry, onRefresh, onNotice }) {
     [begin, end]
   );
 
+  const threads = useCallback(
+    async (date, text) => {
+      if (busyRef.current) return null;
+      const requestId = makeRequestId();
+      begin('threads', requestId);
+      try {
+        const data = await api.ai.threads(requestId, date, text);
+        callbacksRef.current.onEntry(data.entry, date);
+        callbacksRef.current.onRefresh();
+        return data;
+      } catch (error) {
+        if (error.code !== 'AI_CANCELLED') {
+          callbacksRef.current.onNotice(error.message, 'error');
+        }
+        return null;
+      } finally {
+        end();
+      }
+    },
+    [begin, end]
+  );
+
   const cancel = useCallback(async () => {
     if (!activeRequestRef.current) return false;
     try {
@@ -181,6 +203,7 @@ export function useCompanion({ onEntry, onRefresh, onNotice }) {
     reflect,
     extractMetadata,
     moodPalette,
+    threads,
     cancel,
     reloadModel,
     clearStream

@@ -271,6 +271,27 @@ describe('thread planning', () => {
     expect(parseToolPlan('{"calls": [').calls).toEqual([]);
     expect(parseToolPlan('').calls).toEqual([]);
   });
+
+  it('recovers a tool call from JSON the model broke', () => {
+    // A 1B model sometimes writes an array-shaped call with colons, which is
+    // not valid JSON. The known arguments are still recoverable.
+    const raw =
+      '{"calls":[["search_entries_fts","query":"moss rain quiet", "limit":10,"excludeDate":"2026-12-01"]]}';
+    expect(
+      parseToolPlan(raw, { allowedNames: ['search_entries_fts', 'get_entry_sentences'] }).calls
+    ).toEqual([
+      {
+        name: 'search_entries_fts',
+        args: { query: 'moss rain quiet', excludeDate: '2026-12-01', limit: 10 }
+      }
+    ]);
+  });
+
+  it('does not invent a loose call when no allowed tool is named', () => {
+    expect(
+      parseToolPlan('I would search for it.', { allowedNames: ['search_entries_fts'] }).calls
+    ).toEqual([]);
+  });
 });
 
 describe('deterministic thread grounding', () => {
@@ -354,7 +375,7 @@ describe('thread question cleanup', () => {
       'What did that walk hold?'
     );
     expect(cleanThreadQuestion('')).toBe('');
-    expect(cleanThreadQuestion('No question at all.')).toBe('No question at all.');
+    expect(cleanThreadQuestion('No question at all.')).toBe('');
   });
 
   it('collapses a repeating loop without touching normal words', () => {

@@ -65,6 +65,13 @@ at a time — all running on the same machine, with no accounts and no cloud.
   with the saved reading, without re-running the companion; **Read again** on the
   overview is the explicit opt-in to re-analyze the page. Switch back at any
   time; the overview stays ready until the page changes.
+- **Threads.** From the final overview, **Look for threads** runs one bounded
+  local check: the companion plans up to two read-only vault searches, reads the
+  matching pages, and offers up to two past entries with one grounded question.
+  Every date and every quoted line is verified against SQLite and replaced with
+  the stored sentence before it is shown; when nothing can be verified, nothing
+  is shown and the card says so. A quiet **How the companion checked this**
+  disclosure lists the checks it ran and confirms the grounding.
 - Privacy page-turn: when the pointer leaves the center page, when you pause
   with the caret still in the editor, or when the app loses focus, the entry
   turns over to a resting cover. Hover, focus, or type to turn it back. This is
@@ -79,6 +86,9 @@ at a time — all running on the same machine, with no accounts and no cloud.
   - `ai:extract-metadata` — prefixed JSON with tolerant local parsing: summary,
     tags, mood, emotion, and the sentence numbers that anchor the reading.
   - `ai:mood-palette` — a three-color palette and a short vibe name.
+  - `ai:threads` — the bounded vault-aware loop behind **Threads**: plan, up to
+    two read-only SQLite checks, synthesize, then gate every past-page claim
+    against the vault so a quote can never be invented.
   - Four quiet angles for the next question — gentle, curious, direct, in the
     body — with the last choice remembered on this device. An angle only changes
     what the companion notices; it never loosens the rules.

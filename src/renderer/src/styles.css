@@ -5377,6 +5377,88 @@ blockquote {
   color: var(--ink-muted);
 }
 
+.threads-card {
+  margin: 6px 0 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.threads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.threads-head .overview-stage-label {
+  margin: 0;
+}
+
+.threads-links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.threads-links li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.threads-date {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sage);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.threads-anchor {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.threads-note {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.threads-question {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+}
+
+.threads-question p {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+}
+
+.threads-empty {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
 @media (max-width: 720px) {
   .photo-stage {
     grid-template-columns: 1fr;

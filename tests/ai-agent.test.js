@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runThreadsAgent } from '../src/main/ai-agent.js';
+import { pickAnchors, runThreadsAgent } from '../src/main/ai-agent.js';
 
 const ENTRY = {
   '2026-10-02': {
@@ -127,10 +127,12 @@ describe('threads agent', () => {
     const { run } = runner([PLAN, invented, invented]);
     const result = await run();
 
-    expect(result.links).toEqual([]);
-    expect(result.question).toBe('Did this echo an older page?');
-    expect(result.trace.linksVerified).toBe(0);
+    // The invented date is gone; the pages the checks really returned are
+    // matched to their own stored lines instead.
+    expect(result.links.some((link) => link.date === '2024-01-01')).toBe(false);
+    expect(result.links.every((link) => link.date === '2026-10-02')).toBe(true);
     expect(result.dropped.some((item) => item.reason === 'missing')).toBe(true);
+    expect(result.trace.steps.map((step) => step.id)).toContain('anchor');
   });
 
   it('rejects a sentence number outside the stored entry', async () => {
@@ -141,8 +143,9 @@ describe('threads agent', () => {
     const { run } = runner([PLAN, invented, invented]);
     const result = await run();
 
-    expect(result.links).toEqual([]);
     expect(result.dropped.some((item) => item.reason === 'sentence')).toBe(true);
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0].sentenceIndex).toBeGreaterThanOrEqual(1);
   });
 
   it('retries once with the real check results and can still succeed', async () => {
@@ -160,7 +163,8 @@ describe('threads agent', () => {
   });
 
   it('never invents a memory when the vault has nothing to cite', async () => {
-    const { run } = runner([PLAN, JSON.stringify({ links: [], question: '' })]);
+    const emptyPlan = JSON.stringify({ calls: [] });
+    const { run } = runner([emptyPlan, JSON.stringify({ links: [], question: '' })]);
     const result = await run();
 
     expect(result.links).toEqual([]);
@@ -219,6 +223,67 @@ describe('threads agent', () => {
     const { run } = runner([tooMany, SYNTH]);
     const result = await run();
 
-    expect(result.trace.tools).toHaveLength(2);
+    // Two planned checks, plus the one exact-lines read the agent adds so the
+    // synthesis has sentence numbers to cite.
+    expect(
+      result.trace.tools.filter((tool) => tool.name === 'search_entries_fts')
+    ).toHaveLength(2);
+    expect(result.trace.tools.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('deterministic anchor picking', () => {
+  const getEntry = (date) => ENTRY[date] || null;
+
+  it('picks the most overlapping stored sentence from the checked pages', () => {
+    const links = pickAnchors(
+      [
+        {
+          tool: 'search_entries_fts',
+          matches: [{ date: '2026-10-02', snippet: 'river' }]
+        }
+      ],
+      { text: 'The river was quiet again today.', getEntry }
+    );
+    expect(links).toEqual([
+      {
+        date: '2026-10-02',
+        sentenceIndex: 1,
+        note: 'shared thread: river'
+      }
+    ]);
+  });
+
+  it('returns nothing when the checked pages share no real word', () => {
+    const links = pickAnchors(
+      [{ tool: 'search_entries_fts', matches: [{ date: '2026-10-11' }] }],
+      { text: 'The river was quiet again today.', getEntry }
+    );
+    expect(links).toEqual([]);
+  });
+
+  it('keeps one line per page and never repeats a date', () => {
+    const links = pickAnchors(
+      [
+        {
+          tool: 'get_entry_sentences',
+          date: '2026-10-02',
+          sentences: [
+            { index: 1, text: 'I walked to the river.' },
+            { index: 2, text: 'The river was low and quiet.' }
+          ]
+        },
+        {
+          tool: 'get_entry_sentences',
+          date: '2026-10-11',
+          sentences: [{ index: 2, text: 'The kitchen felt warm.' }]
+        }
+      ],
+      { text: 'The river was warm and quiet today.', getEntry }
+    );
+    expect(links).toHaveLength(2);
+    expect(new Set(links.map((link) => link.date)).size).toBe(2);
+    expect(links[0].date).toBe('2026-10-02');
+    expect(links[0].sentenceIndex).toBe(2);
   });
 });

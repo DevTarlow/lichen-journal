@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatLongDate } from '../lib/dates.js';
 import { fallbackPalette, moodLabel, paletteForEntry } from '../lib/palettes.js';
 import { RITUAL_STEPS, ritualProgress } from '../lib/ritual.js';
+import AgentTrace from './AgentTrace.jsx';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -16,6 +17,12 @@ import {
 } from './Icons.jsx';
 
 const STAGES = [...RITUAL_STEPS, { key: 'overview', label: 'Overview' }];
+const TOOL_LABELS = {
+  search_entries_fts: 'word search',
+  get_recent_mood_arc: 'recent moods',
+  get_entries_by_tag: 'tag search',
+  get_entry_sentences: 'exact lines'
+};
 const STAGE_PROGRESS = { idle: 0, reading: 0, mood: 0, themes: 1, palette: 2, overview: 3 };
 
 function OverviewProgress({ stage }) {
@@ -88,6 +95,9 @@ export default function AfterWritingOverview({
   onMoodPalette,
   onSetMood,
   onApplyAccent,
+  onFindThreads,
+  onSelectDate,
+  onAnswerQuestion,
   onOpenSettings
 }) {
   const [stage, setStage] = useState('idle');
@@ -98,6 +108,9 @@ export default function AfterWritingOverview({
   const [paletteWarning, setPaletteWarning] = useState('');
   const [paletteLoading, setPaletteLoading] = useState(false);
   const [moodSaving, setMoodSaving] = useState(false);
+  const [foundThreads, setFoundThreads] = useState(null);
+  const [threadsBusy, setThreadsBusy] = useState(false);
+  const [threadsError, setThreadsError] = useState('');
 
   const aliveRef = useRef(true);
   const runIdRef = useRef(0);
@@ -124,6 +137,29 @@ export default function AfterWritingOverview({
       ? 'This tint was chosen locally, not painted by the companion.'
       : '';
   const progress = ritualProgress(entry);
+  const savedThreads =
+    entry &&
+    entry.threads &&
+    Array.isArray(entry.threads.links) &&
+    entry.threads.links.length > 0
+      ? {
+          links: entry.threads.links,
+          question: entry.threads.question || '',
+          trace: null
+        }
+      : null;
+  const threads = foundThreads || savedThreads;
+  const threadTraceSteps = useMemo(() => {
+    const steps = (threads && threads.trace && threads.trace.steps) || [];
+    const list = steps.map((step) => ({ label: step.label, detail: step.detail }));
+    const toolNames = ((threads && threads.trace && threads.trace.tools) || [])
+      .filter((tool) => !tool.failed)
+      .map((tool) => TOOL_LABELS[tool.name] || tool.name);
+    if (toolNames.length) {
+      list.push({ label: 'Local checks used', detail: toolNames.join(', ') });
+    }
+    return list;
+  }, [threads]);
   const settled =
     progress.allDone ||
     (Number.isInteger(mood) &&
@@ -160,6 +196,9 @@ export default function AfterWritingOverview({
     setPaletteWarning('');
     setPaletteLoading(false);
     setMoodSaving(false);
+    setFoundThreads(null);
+    setThreadsBusy(false);
+    setThreadsError('');
     setStage('reading');
 
     if (modelUnavailable) {
@@ -212,6 +251,9 @@ export default function AfterWritingOverview({
     setPaletteWarning('');
     setPaletteLoading(false);
     setMoodSaving(false);
+    setFoundThreads(null);
+    setThreadsBusy(false);
+    setThreadsError('');
     setStage('overview');
   }, [draftBody, selectedDate]);
 
@@ -253,6 +295,31 @@ export default function AfterWritingOverview({
     if (!open || stage === 'idle' || stage === 'reading') return;
     stageRef.current?.focus();
   }, [open, stage]);
+
+  const findThreads = useCallback(async () => {
+    if (threadsBusy || !onFindThreads) return;
+    setThreadsBusy(true);
+    setThreadsError('');
+    try {
+      const data = await onFindThreads();
+      if (!aliveRef.current) return;
+      if (!data) {
+        setThreadsError('The companion could not look through the vault just now.');
+        return;
+      }
+      setFoundThreads({
+        links: Array.isArray(data.links) ? data.links : [],
+        question: data.question || '',
+        trace: data.trace || null
+      });
+    } catch {
+      if (aliveRef.current) {
+        setThreadsError('The companion could not look through the vault just now.');
+      }
+    } finally {
+      if (aliveRef.current) setThreadsBusy(false);
+    }
+  }, [onFindThreads, threadsBusy]);
 
   const chooseMood = useCallback(
     async (value) => {
@@ -634,6 +701,82 @@ export default function AfterWritingOverview({
             </dl>
 
             {tintNote ? <p className="overview-note">{tintNote}</p> : null}
+
+            <section className="threads-card" data-testid="threads-card" aria-live="polite">
+              <div className="threads-head">
+                <p className="overview-stage-label">
+                  <SparkleIcon size={12} />
+                  Threads
+                </p>
+                {!threads ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={findThreads}
+                    disabled={threadsBusy || modelUnavailable || Boolean(busy)}
+                  >
+                    {threadsBusy ? 'Looking…' : 'Look for threads'}
+                  </button>
+                ) : null}
+              </div>
+              <p className="overview-copy">
+                {threads
+                  ? 'Echoes of this page elsewhere in your vault. Every date and every line was checked locally.'
+                  : 'Optional: let the companion look for a genuine echo of this page in your own past pages.'}
+              </p>
+              {threadsBusy ? (
+                <div className="overview-loading">
+                  <span className="tiny-spinner" />
+                  <span>Reading your own pages on this device…</span>
+                </div>
+              ) : null}
+              {threadsError ? (
+                <p className="threads-empty" data-testid="threads-empty">
+                  {threadsError}
+                </p>
+              ) : null}
+              {threads && threads.links.length > 0 ? (
+                <ul className="threads-links" data-testid="threads-links">
+                  {threads.links.map((link) => (
+                    <li key={`${link.date}-${link.anchor}`}>
+                      <button
+                        type="button"
+                        className="threads-date"
+                        onClick={() => onSelectDate?.(link.date)}
+                      >
+                        {formatLongDate(link.date)}
+                      </button>
+                      <blockquote className="threads-anchor">“{link.anchor}”</blockquote>
+                      {link.note ? <span className="threads-note">{link.note}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {threads && threads.links.length === 0 ? (
+                <p className="threads-empty" data-testid="threads-empty">
+                  Nothing in the vault echoes this page yet.
+                </p>
+              ) : null}
+              {threads && threads.question ? (
+                <div className="threads-question">
+                  <p>{threads.question}</p>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onAnswerQuestion?.(threads.question)}
+                  >
+                    Reflect on this
+                  </button>
+                </div>
+              ) : null}
+              {threadTraceSteps.length ? (
+                <AgentTrace
+                  steps={threadTraceSteps}
+                  note="Every quoted date and line above was checked against the vault on this device."
+                  summary="How the companion checked this"
+                />
+              ) : null}
+            </section>
 
             <div className="overview-final-actions">
               <button

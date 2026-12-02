@@ -444,6 +444,81 @@ test('Review reopens a saved reading without re-reading the page', async () => {
   }
 });
 
+test('finds verified threads from the writer\'s own past pages', async () => {
+  test.setTimeout(180_000);
+  test.skip(!hasCompanionModel(), 'Companion model is not installed');
+
+  const userDataDir = makeUserDataDir();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayDate = `${yesterday.getFullYear()}-${String(
+    yesterday.getMonth() + 1
+  ).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+
+  const vault = new Vault({
+    dbPath: path.join(userDataDir, 'vault', 'lichen_journal.sqlite'),
+    appVersion: 'test'
+  });
+  vault.init();
+  vault.saveEntry({
+    date: yesterdayDate,
+    title: 'River before',
+    body: 'The moss by the river was bright after the rain. I walked slowly and felt quiet.'
+  });
+  vault.applyMetadata(yesterdayDate, {
+    summary: 'A slow river walk after rain.',
+    tags: ['moss', 'river', 'rain'],
+    mood: 6,
+    primary_emotion: 'quiet'
+  });
+  vault.saveEntry({ date: today, title: 'River again', body: BODY });
+  vault.applyMetadata(today, {
+    summary: 'A quiet, hopeful page after the rain.',
+    tags: ['moss', 'rain', 'quiet'],
+    mood: 7,
+    primary_emotion: 'hopeful'
+  });
+  vault.applyPalette(today, {
+    hex_colors: ['#4f6b52', '#9db28f', '#e7e2d3'],
+    vibe_name: 'quiet moss'
+  });
+  vault.close();
+
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    await expect(page.locator('.finish-status')).toContainText('Page finished');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await expect(page.getByRole('heading', { name: 'Your page is complete.' })).toBeVisible();
+
+    const card = page.getByTestId('threads-card');
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'Look for threads' }).click();
+
+    // The trace appears once the bounded loop has planned, queried, and passed
+    // the local grounding gate.
+    await expect(card.getByTestId('agent-trace-toggle')).toBeVisible({ timeout: 150_000 });
+    await expect(card.getByTestId('agent-trace-body')).toContainText(/Checked the vault/i);
+    await expect(card.getByTestId('agent-trace-body')).toContainText(/verified against the vault/i);
+
+    const links = card.getByTestId('threads-links');
+    if ((await links.count()) > 0) {
+      // Anything shown must be a real stored sentence, never a paraphrase.
+      await expect(links).toContainText(/moss|river|rain/i);
+      await links.locator('button').first().click();
+    } else {
+      await expect(card.getByTestId('threads-empty')).toContainText(/echoes this page/i);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
 test('carries the last open question onto the next page', async () => {
   const userDataDir = makeUserDataDir();
   const yesterday = new Date();
