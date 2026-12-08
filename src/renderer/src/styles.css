@@ -1179,6 +1179,30 @@ blockquote {
   animation: shimmer 1.4s ease-in-out infinite;
 }
 
+.timeline-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 2px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.timeline-pagination .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+}
+
+.timeline-page-status {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
 .sidebar-footer {
   flex: 0 0 auto;
   display: flex;
@@ -5030,6 +5054,7 @@ blockquote {
 }
 
 .photo-modal-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -5263,6 +5288,24 @@ blockquote {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.photo-processed-alert {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid color-mix(in srgb, var(--sage) 42%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--sage-wash);
+  color: var(--sage-deep);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.photo-processed-alert svg {
+  flex: 0 0 auto;
 }
 
 .photo-agent-summary {
@@ -5863,6 +5906,12 @@ blockquote {
 
 .cover-page-button:hover:not(:disabled) {
   color: var(--ink);
+}
+
+.cover-page-button.is-locked {
+  border-color: color-mix(in srgb, var(--sage) 48%, transparent);
+  background: var(--sage-wash);
+  color: var(--sage-deep);
 }
 
 .tag-show-more {

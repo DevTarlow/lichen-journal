@@ -75,12 +75,16 @@ export default function PhotoImportModal({
   defaultDate,
   onClose,
   onAdd,
+  onNotify,
   onOpenSettings,
   onOpenModelSetup
 }) {
   const dialogRef = useRef(null);
+  const modalBodyRef = useRef(null);
   const chooseRef = useRef(null);
   const textareaRef = useRef(null);
+  const reviewRef = useRef(null);
+  const shouldScrollReviewRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const activeRequestRef = useRef(null);
   const savingRef = useRef(false);
@@ -101,6 +105,7 @@ export default function PhotoImportModal({
   const [fallbackNote, setFallbackNote] = useState('');
   const [progress, setProgress] = useState(null);
   const [agent, setAgent] = useState(null);
+  const [processedBanner, setProcessedBanner] = useState(null);
   const [addedNotes, setAddedNotes] = useState(() => new Set());
 
   onCloseRef.current = onClose;
@@ -123,6 +128,7 @@ export default function PhotoImportModal({
       setRequestId('');
       setProgress(null);
       setAgent(null);
+      setProcessedBanner(null);
       setAddedNotes(new Set());
     },
     []
@@ -227,6 +233,21 @@ export default function PhotoImportModal({
     return () => window.clearInterval(timer);
   }, [phase]);
 
+  useEffect(() => {
+    if (phase !== 'review' || !shouldScrollReviewRef.current) return;
+    shouldScrollReviewRef.current = false;
+    const body = modalBodyRef.current;
+    const target = reviewRef.current;
+    if (!body || !target) return;
+    const reduceMotion = document.documentElement.dataset.reduceMotion === 'true';
+    const top = Math.max(0, target.offsetTop - 12);
+    if (typeof body.scrollTo === 'function') {
+      body.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
+    } else {
+      body.scrollTop = top;
+    }
+  }, [phase]);
+
   const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const ocrReady = Boolean(
     status?.runtimePresent && status?.modelPresent && status?.projectorPresent
@@ -300,6 +321,7 @@ export default function PhotoImportModal({
       setRequestId('');
       setProgress(null);
       setAgent(null);
+      setProcessedBanner(null);
       setAddedNotes(new Set());
     } catch (err) {
       setError(err.message || 'That photo could not be opened.');
@@ -319,9 +341,12 @@ export default function PhotoImportModal({
     setElapsed(0);
     setProgress(null);
     setAgent(null);
+    setProcessedBanner(null);
     try {
       const result = await api.ocr.recognize(token, id);
-      setText(result.text || '');
+      const nextText = result.text || '';
+      const wordCount = countWords(nextText);
+      setText(nextText);
       setAgent({
         regions: Array.isArray(result.regions) ? result.regions : [],
         summary: result.summary || null,
@@ -333,7 +358,13 @@ export default function PhotoImportModal({
           ? "Your video card couldn't help with this photo, so it was read the standard way."
           : ''
       );
+      shouldScrollReviewRef.current = true;
+      setProcessedBanner({ words: wordCount });
       setPhase('review');
+      onNotify?.(
+        `Image processed — ${wordCount} ${wordCount === 1 ? 'word' : 'words'} ready to review.`,
+        'success'
+      );
     } catch (err) {
       if (err.code !== 'OCR_CANCELLED') {
         setError(err.message || 'The photo could not be read.');
@@ -345,7 +376,7 @@ export default function PhotoImportModal({
       setProgress(null);
       if (activeRequestRef.current === id) activeRequestRef.current = null;
     }
-  }, [ocrReady, phase, token]);
+  }, [ocrReady, onNotify, phase, token]);
 
   const cancelRead = useCallback(async () => {
     const id = requestId || activeRequestRef.current;
@@ -452,7 +483,7 @@ export default function PhotoImportModal({
           </button>
         </header>
 
-        <div className="modal-body photo-modal-body">
+        <div className="modal-body photo-modal-body" ref={modalBodyRef}>
           <p className="settings-copy photo-intro">
             Choose a photo of a journal page. It is read privately on this computer—the photo itself
             is never uploaded or saved.
@@ -554,7 +585,20 @@ export default function PhotoImportModal({
           </div>
 
           {review || Boolean(text) ? (
-            <div className="photo-review">
+            <div className="photo-review" ref={reviewRef}>
+              {processedBanner ? (
+                <div
+                  className="photo-processed-alert"
+                  role="status"
+                  data-testid="photo-processed-alert"
+                >
+                  <CheckIcon size={14} />
+                  <span>
+                    Image processed — {processedBanner.words.toLocaleString()}{' '}
+                    {processedBanner.words === 1 ? 'word' : 'words'} ready to review below.
+                  </span>
+                </div>
+              ) : null}
               <div className="photo-review-head">
                 <label htmlFor="photo-page-text">
                   {review ? 'Check the words before saving' : 'Page text'}

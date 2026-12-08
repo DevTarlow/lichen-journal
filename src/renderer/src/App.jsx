@@ -51,7 +51,7 @@ function mergeRecent(list, summary) {
   const next = list.filter((item) => item.date !== summary.date);
   next.push(summary);
   next.sort((a, b) => b.date.localeCompare(a.date));
-  return next.slice(0, 200);
+  return next.slice(0, Math.max(200, list.length + 1));
 }
 
 function mergeMonthMap(map, summary, month) {
@@ -121,6 +121,7 @@ export default function App() {
   const [activeTags, setActiveTags] = useState([]);
   const [searchResults, setSearchResults] = useState(null);
   const [searching, setSearching] = useState(false);
+  const [loadingMoreRecent, setLoadingMoreRecent] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
@@ -153,11 +154,13 @@ export default function App() {
   const searchSeqRef = useRef(0);
   const statsTimerRef = useRef(null);
 
+  const recentRef = useRef(recent);
   selectedDateRef.current = selectedDate;
   monthRef.current = month;
   entryRef.current = entry;
   draftRef.current = draft;
   answerModalRef.current = answerModal;
+  recentRef.current = recent;
 
   const notify = useCallback((message, type = 'info', detail = '') => {
     toastIdRef.current += 1;
@@ -193,6 +196,35 @@ export default function App() {
       // Tags will catch up on the next successful operation.
     }
   }, []);
+
+  const loadMoreRecent = useCallback(async () => {
+    if (loadingMoreRecent) return 0;
+    setLoadingMoreRecent(true);
+    try {
+      const result = await api.vault.list({ limit: 200, offset: recentRef.current.length });
+      const incoming = Array.isArray(result.entries) ? result.entries : [];
+      if (!incoming.length) return 0;
+      let addedCount = 0;
+      setRecent((current) => {
+        const seen = new Set(current.map((item) => item.date));
+        const merged = [...current];
+        for (const item of incoming) {
+          if (!item || seen.has(item.date)) continue;
+          seen.add(item.date);
+          merged.push(item);
+          addedCount += 1;
+        }
+        merged.sort((a, b) => b.date.localeCompare(a.date));
+        return merged;
+      });
+      return addedCount || incoming.length;
+    } catch (error) {
+      notify(error.message, 'error');
+      return 0;
+    } finally {
+      setLoadingMoreRecent(false);
+    }
+  }, [loadingMoreRecent, notify]);
 
   const applyEntryUpdate = useCallback(
     (updated) => {
@@ -881,7 +913,7 @@ export default function App() {
     setSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const result = await api.vault.search(query, activeTags, 100);
+        const result = await api.vault.search(query, activeTags, 200);
         if (sequence !== searchSeqRef.current) return;
         setSearchResults(result.entries);
       } catch (error) {
@@ -1019,6 +1051,9 @@ export default function App() {
           recentEntries={recent}
           searchResults={searchResults}
           searching={searching}
+          totalEntryCount={stats?.entryCount ?? info?.stats?.entryCount ?? recent.length}
+          loadingMoreRecent={loadingMoreRecent}
+          onLoadMoreRecent={loadMoreRecent}
           info={info}
           stats={stats || info?.stats}
           isOpen={sidebarOpen}
@@ -1175,6 +1210,7 @@ export default function App() {
           open
           defaultDate={selectedDate}
           onAdd={handlePhotoAdd}
+          onNotify={notify}
           onClose={() => setPhotoOpen(false)}
           onOpenSettings={() => {
             setPhotoOpen(false);

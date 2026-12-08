@@ -69,7 +69,7 @@ editable text + "Show check details"     <=2 verified past pages + 1 question
 
 ### Writing & privacy
 - **Daily journal:** One page per local calendar day with auto-save, word counts, close-time flush, and single-page deletion.
-- **Privacy page-turn & focus mode:** Covers the page automatically when you switch apps or move your cursor outside the window (visual cover, toggleable in Settings, plus a one-click privacy lock button). Focus mode hides sidebars and counters; press `Esc` to return.
+- **Privacy page-turn & focus mode:** Covers the page automatically when you switch apps or move your cursor outside the window (visual cover, toggleable in Settings, plus a one-click page-flip lock button to keep the page open). Focus mode hides sidebars and counters; press `Esc` to return.
 - **Instant local search & calendar:** SQLite FTS5 prefix search with highlighted snippets, tag filters, monthly timeline, and a mood-colored calendar.
 
 ### Local companion & page summary

@@ -13,7 +13,8 @@ import {
   LockIcon,
   PhotoIcon,
   RefreshIcon,
-  TrashIcon
+  TrashIcon,
+  UnlockIcon
 } from './Icons.jsx';
 
 const TAGLINE =
@@ -107,7 +108,9 @@ export default function Editor({
   onDeletePage
 }) {
   const [covered, setCovered] = useState(false);
+  const [flipLocked, setFlipLocked] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const autoFlipActive = Boolean(pageTurn && !flipLocked);
   const pointerInsideRef = useRef(true);
   const focusInsideRef = useRef(false);
   const lastActivityRef = useRef(Date.now());
@@ -138,22 +141,22 @@ export default function Editor({
   }, [clearTimers]);
 
   const coverNow = useCallback(() => {
-    if (!pageTurn) return;
+    if (!autoFlipActive) return;
     clearTimers();
     setCovered(true);
-  }, [clearTimers, pageTurn]);
+  }, [autoFlipActive, clearTimers]);
 
   const scheduleLeaveCover = useCallback(() => {
-    if (!pageTurn) return;
+    if (!autoFlipActive) return;
     clearTimers();
     coverTimerRef.current = window.setTimeout(() => {
       coverTimerRef.current = null;
       setCovered(true);
     }, LEAVE_COVER_MS);
-  }, [clearTimers, pageTurn]);
+  }, [autoFlipActive, clearTimers]);
 
   const scheduleIdleCover = useCallback(() => {
-    if (!pageTurn) return;
+    if (!autoFlipActive) return;
     clearTimers();
     const elapsed = Date.now() - lastActivityRef.current;
     const delay = Math.max(0, IDLE_COVER_MS - elapsed);
@@ -161,7 +164,7 @@ export default function Editor({
       idleTimerRef.current = null;
       setCovered(true);
     }, delay);
-  }, [clearTimers, pageTurn]);
+  }, [autoFlipActive, clearTimers]);
 
   useEffect(() => {
     hoverCapableRef.current = hoverCapable();
@@ -208,8 +211,8 @@ export default function Editor({
   }, [selectedDate, reveal]);
 
   useEffect(() => {
-    if (!pageTurn) reveal();
-  }, [pageTurn, reveal]);
+    if (!autoFlipActive) reveal();
+  }, [autoFlipActive, reveal]);
 
   useEffect(() => {
     if (showFirstRun) reveal();
@@ -353,12 +356,28 @@ export default function Editor({
                     {pageTurn ? (
                       <button
                         type="button"
-                        className="icon-button icon-button-small cover-page-button"
-                        onClick={coverNow}
-                        aria-label="Cover this page for privacy"
-                        title="Cover this page for privacy"
+                        className={`icon-button icon-button-small cover-page-button${
+                          flipLocked ? ' is-locked' : ''
+                        }`}
+                        data-testid="page-flip-lock"
+                        aria-pressed={flipLocked}
+                        onClick={() => {
+                          setFlipLocked((current) => {
+                            const next = !current;
+                            if (next) reveal();
+                            return next;
+                          });
+                        }}
+                        aria-label={
+                          flipLocked ? 'Unlock page auto-flip' : 'Lock page from flipping'
+                        }
+                        title={
+                          flipLocked
+                            ? 'Page locked open — click to allow auto-flip'
+                            : 'Lock page open (prevent auto-flip when moving cursor away)'
+                        }
                       >
-                        <LockIcon size={13} />
+                        {flipLocked ? <LockIcon size={13} /> : <UnlockIcon size={13} />}
                       </button>
                     ) : null}
                   </div>

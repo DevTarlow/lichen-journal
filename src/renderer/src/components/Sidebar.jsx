@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Calendar from './Calendar.jsx';
 import {
   dayParts,
@@ -8,11 +8,14 @@ import {
 import { moodLabel, paletteForEntry } from '../lib/palettes.js';
 import { excerpt, snippetParts } from '../lib/text.js';
 import {
+  ChevronLeftIcon,
   ChevronRightIcon,
   SearchIcon,
   TagIcon,
   XIcon
 } from './Icons.jsx';
+
+const TIMELINE_PAGE_SIZE = 10;
 
 function EntryRow({ entry, selected, onSelect }) {
   const palette = paletteForEntry(entry);
@@ -113,14 +116,59 @@ export default function Sidebar({
   recentEntries,
   searchResults,
   searching,
+  totalEntryCount = 0,
+  loadingMoreRecent = false,
+  onLoadMoreRecent,
   info,
   stats,
   isOpen,
   onClose
 }) {
   const [showAllTags, setShowAllTags] = useState(false);
+  const [timelinePage, setTimelinePage] = useState(1);
+  const lastSyncedDateRef = useRef(selectedDate);
   const filtering = Boolean(searchQuery.trim()) || activeTags.length > 0;
   const entries = searchResults || recentEntries;
+  const totalPages = Math.max(1, Math.ceil(entries.length / TIMELINE_PAGE_SIZE));
+  const currentPage = Math.min(timelinePage, totalPages);
+  const startIndex = (currentPage - 1) * TIMELINE_PAGE_SIZE;
+  const pagedEntries = entries.slice(startIndex, startIndex + TIMELINE_PAGE_SIZE);
+  const knownTotal = filtering
+    ? entries.length
+    : Math.max(entries.length, Number(totalEntryCount) || 0);
+  const hasMoreRecent = !filtering && knownTotal > entries.length && typeof onLoadMoreRecent === 'function';
+  const showPagination = entries.length > 0 && (totalPages > 1 || hasMoreRecent);
+  const activeTagKey = activeTags.join('\u0000');
+
+  useEffect(() => {
+    setTimelinePage(1);
+  }, [searchQuery, activeTagKey]);
+
+  useEffect(() => {
+    setTimelinePage((current) => Math.min(current, totalPages));
+  }, [totalPages]);
+
+  useEffect(() => {
+    if (lastSyncedDateRef.current === selectedDate) return;
+    lastSyncedDateRef.current = selectedDate;
+    const index = entries.findIndex((entry) => entry.date === selectedDate);
+    if (index >= 0) {
+      setTimelinePage(Math.floor(index / TIMELINE_PAGE_SIZE) + 1);
+    }
+  }, [entries, selectedDate]);
+
+  const handleNextPage = async () => {
+    if (currentPage < totalPages) {
+      setTimelinePage(currentPage + 1);
+      return;
+    }
+    if (hasMoreRecent && !loadingMoreRecent) {
+      const added = await onLoadMoreRecent();
+      if (added > 0) {
+        setTimelinePage(currentPage + 1);
+      }
+    }
+  };
   const shortcut = info && info.platform === 'darwin' ? '⌘K' : 'Ctrl K';
   const TAG_CAP = 10;
   const visibleTags = showAllTags
@@ -234,7 +282,7 @@ export default function Sidebar({
             </div>
           ) : (
             <Timeline
-              entries={entries}
+              entries={pagedEntries}
               selectedDate={selectedDate}
               onSelect={onSelectDate}
               emptyCopy={
@@ -244,6 +292,37 @@ export default function Sidebar({
               }
             />
           )}
+          {showPagination ? (
+            <nav
+              className="timeline-pagination"
+              data-testid="timeline-pagination"
+              aria-label="Timeline pagination"
+            >
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={() => setTimelinePage((current) => Math.max(1, current - 1))}
+                disabled={currentPage <= 1}
+                aria-label="Previous timeline page"
+              >
+                <ChevronLeftIcon size={13} />
+                Prev
+              </button>
+              <span className="timeline-page-status" data-testid="timeline-page-status">
+                {startIndex + 1}–{startIndex + pagedEntries.length} of {knownTotal}
+              </span>
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={handleNextPage}
+                disabled={loadingMoreRecent || (currentPage >= totalPages && !hasMoreRecent)}
+                aria-label="Next timeline page"
+              >
+                {loadingMoreRecent ? 'Loading…' : 'Next'}
+                <ChevronRightIcon size={13} />
+              </button>
+            </nav>
+          ) : null}
         </div>
       </div>
 

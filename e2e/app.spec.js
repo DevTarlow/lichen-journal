@@ -1029,6 +1029,27 @@ test('the page turns private when the pointer leaves and returns on hover or typ
     await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
     await expect(page.getByLabel('Journal entry')).toHaveValue(`${BODY}x`);
 
+    // Locking page-flip prevents mouseleave from flipping/covering the page.
+    const lockButton = page.getByTestId('page-flip-lock');
+    await expect(lockButton).toHaveAttribute('aria-pressed', 'false');
+    await lockButton.click();
+    await expect(lockButton).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
+    await page.waitForTimeout(600);
+    await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
+
+    // Unlocking restores auto-flip on mouseleave.
+    await lockButton.click();
+    await expect(lockButton).toHaveAttribute('aria-pressed', 'false');
+    await page.evaluate(() =>
+      document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    );
+    await expect(page.locator('.page-flip')).toHaveClass(/is-covered/);
+    await page.mouse.move(700, 400);
+    await expect(page.locator('.page-flip')).not.toHaveClass(/is-covered/);
+
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});
@@ -1290,6 +1311,14 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
     await page.getByRole('button', { name: 'Add a page from a photo' }).click();
     await page.getByRole('button', { name: 'Choose a photo' }).click();
     await page.getByRole('button', { name: 'Read this page' }).click();
+
+    await expect(page.getByTestId('photo-processed-alert')).toBeVisible();
+    await expect(page.getByText(/Image processed — \d+ words? ready to review\./)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.locator('.photo-modal-body').evaluate((el) => el.scrollTop)
+      )
+      .toBeGreaterThan(0);
 
     const summary = page.getByTestId('photo-agent-summary');
     await expect(summary).toBeVisible();
@@ -1622,5 +1651,56 @@ test('developer reset clears all data or keeps models with mock entries', async 
     await app.close().catch(() => {});
     fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.rmSync(modelDir, { recursive: true, force: true });
+  }
+});
+
+test('paginates the sidebar timeline and resets page when searching', async () => {
+  test.setTimeout(90_000);
+  const userDataDir = makeUserDataDir();
+  const vault = new Vault({
+    dbPath: path.join(userDataDir, 'vault', 'lichen_journal.sqlite'),
+    appVersion: 'test'
+  });
+  vault.init();
+  for (let i = 0; i < 14; i += 1) {
+    const day = String(1 + i).padStart(2, '0');
+    vault.saveEntry({
+      date: `2026-08-${day}`,
+      title: `Entry ${i + 1}`,
+      body: i === 2 ? 'Special lantern memory on page three.' : `Journal entry body number ${i + 1}.`
+    });
+  }
+  vault.close();
+
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    const pagination = page.getByTestId('timeline-pagination');
+    await expect(pagination).toBeVisible();
+    await expect(page.getByTestId('timeline-page-status')).toHaveText('1–10 of 14');
+    await expect(page.locator('.timeline .entry-row')).toHaveCount(10);
+    await expect(page.locator('.timeline .entry-row').first()).toContainText('Entry 14');
+
+    const nextBtn = pagination.getByRole('button', { name: 'Next timeline page' });
+    const prevBtn = pagination.getByRole('button', { name: 'Previous timeline page' });
+    await expect(prevBtn).toBeDisabled();
+    await nextBtn.click();
+
+    await expect(page.getByTestId('timeline-page-status')).toHaveText('11–14 of 14');
+    await expect(page.locator('.timeline .entry-row')).toHaveCount(4);
+    await expect(page.locator('.timeline .entry-row').last()).toContainText('Entry 1');
+    await expect(nextBtn).toBeDisabled();
+
+    // Searching resets back to page 1 and hides pagination when results fit on one page.
+    await page.getByLabel('Search journal entries').fill('lantern');
+    await expect(page.locator('.timeline .entry-row')).toHaveCount(1);
+    await expect(page.locator('.timeline .entry-row').first()).toContainText('Entry 3');
+    await expect(pagination).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(page.getByTestId('timeline-page-status')).toHaveText('1–10 of 14');
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });

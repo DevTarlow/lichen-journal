@@ -68,6 +68,15 @@ export const LockIcon = (props) => (
   </Svg>
 );
 
+export const UnlockIcon = (props) => (
+  <Svg {...props}>
+    <rect x="4.5" y="10" width="15" height="10.5" rx="2.5" />
+    <path d="M8 10V7.6a4 4 0 0 1 7.6-1.7" />
+    <circle cx="12" cy="15" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M12 16.2V18" />
+  </Svg>
+);
+
 export const FolderIcon = (props) => (
   <Svg {...props}>
     <path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z" />
