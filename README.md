@@ -20,7 +20,7 @@ Lichen Journal is a local-first desktop journal built on SQLite (WAL + FTS5) and
 - **One local file.** Every entry lives in `vault/lichen_journal.sqlite` under your app data directory—easy to inspect, export, or erase.
 - **Offline after setup.** Model weights are downloaded once from Hugging Face on first run (or imported from local files). After that, packaged builds block every HTTP(S), WebSocket, and DNS request at the Electron session layer. No telemetry, sync, accounts, remote fonts, or auto-updater.
 - **A companion, not a ghostwriter.** **MiniCPM-V 4.7 1B** offers reflection questions, mood/theme metadata, color palettes, and grounded journal threads—it never writes into or overwrites your journal body.
-- **Processor-first, video card optional.** Windows and Linux run on the CPU by default and can opt into Vulkan acceleration after a verified child-process probe; Apple Silicon uses Metal automatically. Any acceleration or model failure falls back cleanly and never blocks journaling.
+- **Processor-first, video card optional.** Windows and Linux run on the CPU by default and can opt into GPU acceleration after a verified child-process probe (Vulkan for photo reading/Jev; `node-llama-cpp` GPU backend for the companion); Apple Silicon uses Metal automatically. Any acceleration or model failure falls back cleanly and never blocks journaling.
 - **Yours to export or purge.** Export everything as clean Markdown (YAML frontmatter) plus `metadata.json` in a ZIP archive, or wipe the database with two-step typed (`DELETE`) confirmation.
 
 ---
@@ -58,7 +58,7 @@ editable text + "Show check details"     <=2 verified past pages + 1 question
                                                   SQLite threads table, export, purge
 ```
 
-- **Self-healing photo intake:** If a passage scores below `0.85` with **MiniCPM-OCR Jev** (served locally on `127.0.0.1` via `llama-server`), the agent repairs contrast/sharpness, retries OCR, and escalates stubborn lines or sketches to **MiniCPM-V 4.7** vision. Anything still doubtful is shown beside its temporary crop so you can fix just that line. All temporary crops are deleted before the dialog returns.
+- **Self-healing photo intake:** If a passage scores below `0.85` with **MiniCPM-OCR Jev** (served locally on `127.0.0.1` via `llama-server`), the agent repairs contrast, retries OCR, and escalates stubborn lines or sketches to **MiniCPM-V 4.7** vision. Anything still doubtful is shown beside its temporary crop so you can fix just that line. All temporary crops are deleted before the dialog returns.
 - **Grounded past echoes:** When you click **Find past echoes** in the page summary, the companion runs read-only SQLite/FTS5 queries, proposes up to two past-entry links, and passes through a deterministic gatekeeper that replaces every quote with the exact sentence stored in SQLite.
 - **Quiet check details:** Both workflows tuck a collapsible **Show check details** disclosure below the result so you can inspect confidence scores, retries, local checks, and hardware backend without cluttering daily writing.
 
@@ -160,7 +160,7 @@ LICHEN_SELFTEST=1 LICHEN_MODEL_DIR="$PWD/models" release/linux-unpacked/lichen-j
 - **Export:** Saves a ZIP containing `README.txt`, `metadata.json` (entries, tags, reflection answers, palettes, provenance, and verified `threads`), and one Markdown file per day under `entries/`.
 - **Purge:** Settings → **Backup & data** → *Delete entire journal…* → type `DELETE` → confirm. Aborts active AI/OCR tasks, drops tables, unlinks WAL/SHM/DB files, and creates a clean vault.
 - **Air-gap defense:** Packaged builds enable `host-resolver-rules=MAP * ~NOTFOUND`, cancel non-local session requests (`webRequest.onBeforeRequest`), enforce strict CSP, isolate preload via `contextIsolation: true` + `sandbox: true`, and run `node-llama-cpp` with `build: 'never'` and `skipDownload: true`. The only outbound HTTP path is the user-triggered Hugging Face downloader in the main process.
-- **Honest limits:** The SQLite file is **not encrypted** at rest—rely on OS account security and full-disk encryption. One entry per local calendar day. The 1B companion is a reflective aid, not a therapist or diagnostic tool.
+- **Honest limits:** The SQLite file is **not encrypted** at rest—rely on OS account security and full-disk encryption. One entry per local calendar day. The 1B companion is a reflective aid, not a therapist or diagnostic tool. For photo intake, **MiniCPM-OCR Jev** is calibrated primarily for clean printed or clearly separated lines: skewed, ruled, densely written, or two-page handwritten spreads often collapse into one whole-page region, score low in Jev, and fall back to whole-page human review rather than per-line verification; sketch captioning requires drawings to be horizontally separated from surrounding prose.
 
 ---
 
@@ -188,8 +188,8 @@ docs/RELEASE_NOTES_v0.1.0-beta.2.md  Beta highlights, first-run model setup, and
 ## Troubleshooting
 
 - **`SUID sandbox helper` error on Linux:** Run with `ELECTRON_DISABLE_SANDBOX=1 npm run dev` locally; packaged E2E tests pass `--no-sandbox` for CI.
-- **Companion or photo reader missing:** Run `npm run model:fetch -- --all` and `npm run ocr:runtime:fetch`, or download/import models in Vault Settings.
-- **Video card check falls back to processor:** The app keeps running on CPU automatically; you can retry in Settings → Preferences.
+- **Companion or photo reader missing:** Run `npm run model:fetch -- --all` and `npm run ocr:runtime:fetch`, or download/import models in **Settings → Smart features**.
+- **Video card check falls back to processor:** The app keeps running on CPU automatically; you can retry in **Settings → Appearance**.
 - **Install script warnings:** Run `npm install-scripts approve --all` (npm 11+) and `npm rebuild node-llama-cpp` if native binaries did not build.
 
 ---

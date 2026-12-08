@@ -10,15 +10,15 @@ Lichen Journal pairs small local MiniCPM models with deterministic main-process 
 
 ### How it works
 
-1. **Normalize & isolate (`0600`):** Convert the user photo to a `0600` PNG in temp storage; track every temp crop path in a `Set` cleaned inside `finally` before IPC returns.
+1. **Normalize & isolate (`0600`):** Convert the user photo to a `0600` JPEG in temp storage (decoding `.webp` via Chromium canvas when needed), write temporary region crops as `0600` PNGs, and track every temp path in a `Set` cleaned inside `finally` before IPC returns.
 2. **Whole-page parse:** Run `llama-mtmd-cli` with **MiniCPM-OCR 1.0** (`"Text Recognition:"`) to extract lines while keeping paragraph breaks.
-3. **Pure-JS geometry alignment:** Compute an Otsu threshold and horizontal ink-projection bands (`detectLineBands`) directly on raw RGBA pixel buffers (`nativeImage.getBitmap()`), then align OCR lines to bands (`alignTextToBands`), keeping tall non-text bands separate for sketch/doodle inspection.
+3. **Pure-JS geometry alignment:** Compute an Otsu threshold and horizontal ink-projection bands (`detectLineBands`) directly on raw RGBA pixel buffers (`nativeImage.getBitmap()`), then align OCR lines to bands (`alignTextToBands`), keeping tall non-text bands separate for sketch/doodle inspection and falling back cleanly to a whole-page region when a dense/skewed photo collapses into one giant band plus small edge slivers.
 4. **Loopback decision scoring (`MiniCPM-OCR Jev`):**
-   - Start `llama-server` (`b12909`) lazily on `127.0.0.1` port `0` (`--host 127.0.0.1 --no-ui`), with automatic idle shutdown.
+   - Start `llama-server` (`b12909`) lazily on the first score call (after whole-page OCR exits, avoiding concurrent Vulkan initialization) on an ephemeral `127.0.0.1` port (`--host 127.0.0.1 --port <port> --no-ui`), and stop it deterministically in `finally` at the end of the import (`JevServer` also supports idle shutdown when used standalone).
    - Render each candidate line locally to a PNG data URL using a pure-JS `8×8` bitmap font (`textImageDataUrl`), and `POST /v1/systemone` with `{ state: candidate, images: [cropDataUrl, renderedTextDataUrl], questions: { match: { type: 'noul' } } }`.
 5. **Bounded self-heal (`score < 0.85`):**
-   - **Repair & retry:** Apply local contrast normalization (`levelsNormalize`), sharpening (`unsharp`), or `scale2x` to the crop, re-run OCR 1.0, and re-score with Jev (keeping the higher score when it beats the original by `> 0.02`).
-   - **Multimodal escalation:** If still `< 0.85`, escalate the crop to **MiniCPM-V 4.7** (`mmproj`) and let Jev pick the Best-of-N winner—or route inked non-prose bands to V 4.7 for a separate visual caption (`VISION_DESCRIBE_PROMPT`).
+   - **Repair & retry:** Apply local contrast normalization (`levelsNormalize`) on the default single retry (`DEFAULT_MAX_RETRIES = 1`; `unsharp` / `scale2x` are built in `repairVariants` when callers raise `maxRetries`), re-run OCR 1.0, and re-score with Jev (keeping the higher score when it beats the original by `> 0.02`, while guarding low-confidence multi-word passages against silent truncation or misaligned duplication).
+   - **Multimodal escalation:** If still `< 0.85`, escalate the crop to **MiniCPM-V 4.7** (`mmproj`, `maxTokens = 2048`) and let Jev pick the Best-of-N winner—or route inked non-prose bands to V 4.7 for a separate visual caption (`VISION_DESCRIBE_PROMPT`).
 6. **Targeted human review + trace:** Regions still `< 0.85` surface their in-memory `cropDataUrl` strip beside the editable text; a collapsible `AgentTrace` disclosure shows per-passage Jev scores, repairs, and backend used.
 
 ### Reuse notes
@@ -34,7 +34,7 @@ Lichen Journal pairs small local MiniCPM models with deterministic main-process 
 ### How it works
 
 1. **Read-only vault tool surface:** Expose 4 strictly read-only SQLite/FTS5 tools (`search_entries_fts`, `get_recent_mood_arc`, `get_entries_by_tag`, `get_entry_sentences`) with hard row caps (`MAX_ROWS = 5`) and JSON budget trimming (`MAX_RESULT_CHARS = 1200`) so tool responses never blow a 4096-token local context.
-2. **Tolerant tool planning + fallback:** Prompt the 1B model for at most 2 tool calls (`parseToolPlan`, which recovers flattened or mildly malformed JSON from small models). If the planned FTS query returns `0` matches, run one deterministic content-word fallback search and fetch `get_entry_sentences` for exact sentence numbering.
+2. **Tolerant tool planning + fallback:** Prompt the 1B model for at most 2 tool calls (`parseToolPlan`, which recovers flattened or mildly malformed JSON from small models). If the planned FTS query returns `0` matches, run one deterministic content-word fallback search; then deterministically fetch `get_entry_sentences` for up to 2 distinct candidate dates (within a 3-tool ceiling) and present numbered lines cleanly in `<checks>`. If the 1B model returns no verifiable links, `pickAnchors` selects the highest word-overlap stored sentence from the checked pages before passing through the same gate.
 3. **Deterministic grounding gate (`verifyThreads`):**
    - Require every proposed link to pass SQLite verification: valid `YYYY-MM-DD` date, not equal to today's date, entry exists in SQLite, and `1 <= sentence_index <= sentences.length`.
    - **Replace** the model's quote/paraphrase with the **verbatim stored sentence** from SQLite.
