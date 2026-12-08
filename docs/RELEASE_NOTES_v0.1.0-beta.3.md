@@ -8,6 +8,14 @@ This beta build ships for open-source evaluation and the **MiniCPM Spark Program
 
 ---
 
+## Unreleased since `v0.1.0-beta.3`
+
+- **Paginated sidebar timeline (`src/renderer/src/components/Sidebar.jsx`, `src/renderer/src/App.jsx`):** Shows ten entries per page (`Prev` / `Next` with an announced range and automatic loading beyond the first 200 entries), resets to page one when searching or filtering by tag, and jumps to the page holding the selected calendar date.
+- **Quick page-flip lock (`src/renderer/src/components/Editor.jsx`):** Adds a one-click lock toggle beside the save indicator to keep the page open across cursor leave, app switching, and hiding the window without changing Settings.
+- **Photo-completion banner (`src/renderer/src/components/PhotoImportModal.jsx`):** Shows an inline status banner (`Image processed — N words ready to review below.`) and scrolls the review area into view once a photo finishes reading.
+
+---
+
 ## What's new since `v0.1.0-beta.2`
 
 - **Photo intake GPU startup & compute-mode sync (`src/main/photo-intake.js`):** Start the `127.0.0.1` Jev `llama-server` lazily on the first score request (after the whole-page `llama-mtmd-cli` read finishes) to eliminate concurrent Vulkan initialization stalls, and rebuild the cached server instance if the user switches CPU/GPU mode in Settings.

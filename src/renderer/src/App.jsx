@@ -1216,7 +1216,6 @@ export default function App() {
           open
           defaultDate={selectedDate}
           onAdd={handlePhotoAdd}
-          onNotify={notify}
           onClose={() => setPhotoOpen(false)}
           onOpenSettings={() => {
             setPhotoOpen(false);

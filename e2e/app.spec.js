@@ -1033,7 +1033,7 @@ test('the page turns private when the pointer leaves and returns on hover or typ
     const lockButton = page.getByTestId('page-flip-lock');
     await expect(lockButton).toHaveAccessibleName('Lock page from auto-flipping');
     await expect(lockButton).toHaveAttribute('aria-pressed', 'false');
-    await expect(lockButton).toHaveAttribute('title', /Lock page open/);
+    await expect(lockButton).toHaveAttribute('title', /switching apps/);
     await lockButton.click();
     await expect(lockButton).toHaveAccessibleName('Lock page from auto-flipping');
     await expect(lockButton).toHaveAttribute('aria-pressed', 'true');
@@ -1317,8 +1317,10 @@ test('shows targeted review crops, sketch notes, and trace in photo import', asy
     await page.getByRole('button', { name: 'Choose a photo' }).click();
     await page.getByRole('button', { name: 'Read this page' }).click();
 
-    await expect(page.getByTestId('photo-processed-alert')).toBeVisible();
-    await expect(page.getByText(/Image processed — \d+ words? ready to review\./)).toBeVisible();
+    const processedAlert = page.getByTestId('photo-processed-alert');
+    await expect(processedAlert).toBeVisible();
+    await expect(processedAlert).toHaveText(/Image processed — \d+ words? ready to review below\./);
+    await expect(page.locator('.toast')).toHaveCount(0);
     await expect
       .poll(() =>
         page.locator('.photo-modal-body').evaluate((el) => el.scrollTop)

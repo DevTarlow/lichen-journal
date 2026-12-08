@@ -75,7 +75,6 @@ export default function PhotoImportModal({
   defaultDate,
   onClose,
   onAdd,
-  onNotify,
   onOpenSettings,
   onOpenModelSetup
 }) {
@@ -361,10 +360,6 @@ export default function PhotoImportModal({
       shouldScrollReviewRef.current = true;
       setProcessedBanner({ words: wordCount });
       setPhase('review');
-      onNotify?.(
-        `Image processed — ${wordCount} ${wordCount === 1 ? 'word' : 'words'} ready to review.`,
-        'success'
-      );
     } catch (err) {
       if (err.code !== 'OCR_CANCELLED') {
         setError(err.message || 'The photo could not be read.');
@@ -376,7 +371,7 @@ export default function PhotoImportModal({
       setProgress(null);
       if (activeRequestRef.current === id) activeRequestRef.current = null;
     }
-  }, [ocrReady, onNotify, phase, token]);
+  }, [ocrReady, phase, token]);
 
   const cancelRead = useCallback(async () => {
     const id = requestId || activeRequestRef.current;

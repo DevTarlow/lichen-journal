@@ -371,8 +371,8 @@ export default function Editor({
                         aria-label="Lock page from auto-flipping"
                         title={
                           flipLocked
-                            ? 'Page locked open — click to allow auto-flip'
-                            : 'Lock page open (prevent auto-flip when moving cursor away)'
+                            ? 'Page locked open (stays visible across cursor leave, app switching, and window hide) — click to allow auto-flip'
+                            : 'Lock page open (keep visible when moving cursor away, switching apps, or hiding the window)'
                         }
                       >
                         {flipLocked ? <LockIcon size={13} /> : <UnlockIcon size={13} />}

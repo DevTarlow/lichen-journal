@@ -69,8 +69,8 @@ editable text + "Show check details"     <=2 verified past pages + 1 question
 
 ### Writing & privacy
 - **Daily journal:** One page per local calendar day with auto-save, word counts, close-time flush, and single-page deletion.
-- **Privacy page-turn & focus mode:** Covers the page automatically when you switch apps or move your cursor outside the window (visual cover, toggleable in Settings, plus a one-click page-flip lock button to keep the page open). Focus mode hides sidebars and counters; press `Esc` to return.
-- **Instant local search & calendar:** SQLite FTS5 prefix search with highlighted snippets, tag filters, monthly timeline, and a mood-colored calendar.
+- **Privacy page-turn & focus mode:** Covers the page automatically when you switch apps, hide the window, or move your cursor outside the window (visual cover, toggleable in Settings, plus a one-click page-flip lock button in the editor to keep the page open across cursor leave, app switching, and window hide). Focus mode hides sidebars and counters; press `Esc` to return.
+- **Instant local search & calendar:** SQLite FTS5 prefix search with highlighted snippets, tag filters, a paginated timeline (ten entries per page; searching or filtering resets to page one, and picking a calendar date jumps to the page holding that entry), and a mood-colored calendar.
 
 ### Local companion & page summary
 - **Streaming reflection:** One open question per request across four lenses (*Gentle*, *Curious*, *Direct*, *In the body*), plus optional carry-forward of yesterday's unanswered question. Reflection answers are saved below the entry without touching the body.
