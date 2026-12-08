@@ -1031,9 +1031,13 @@ test('the page turns private when the pointer leaves and returns on hover or typ
 
     // Locking page-flip prevents mouseleave from flipping/covering the page.
     const lockButton = page.getByTestId('page-flip-lock');
+    await expect(lockButton).toHaveAccessibleName('Lock page from auto-flipping');
     await expect(lockButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(lockButton).toHaveAttribute('title', /Lock page open/);
     await lockButton.click();
+    await expect(lockButton).toHaveAccessibleName('Lock page from auto-flipping');
     await expect(lockButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(lockButton).toHaveAttribute('title', /Page locked open/);
     await page.evaluate(() =>
       document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
     );
@@ -1042,6 +1046,7 @@ test('the page turns private when the pointer leaves and returns on hover or typ
 
     // Unlocking restores auto-flip on mouseleave.
     await lockButton.click();
+    await expect(lockButton).toHaveAccessibleName('Lock page from auto-flipping');
     await expect(lockButton).toHaveAttribute('aria-pressed', 'false');
     await page.evaluate(() =>
       document.documentElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
@@ -1675,8 +1680,12 @@ test('paginates the sidebar timeline and resets page when searching', async () =
   const { app, page, errors } = await launchApp(userDataDir);
   try {
     const pagination = page.getByTestId('timeline-pagination');
+    const pageStatus = page.getByTestId('timeline-page-status');
     await expect(pagination).toBeVisible();
-    await expect(page.getByTestId('timeline-page-status')).toHaveText('1–10 of 14');
+    await expect(pageStatus).toHaveAttribute('role', 'status');
+    await expect(pageStatus).toHaveAttribute('aria-live', 'polite');
+    await expect(pageStatus).toHaveAttribute('aria-atomic', 'true');
+    await expect(pageStatus).toHaveText('1–10 of 14');
     await expect(page.locator('.timeline .entry-row')).toHaveCount(10);
     await expect(page.locator('.timeline .entry-row').first()).toContainText('Entry 14');
 
@@ -1685,7 +1694,7 @@ test('paginates the sidebar timeline and resets page when searching', async () =
     await expect(prevBtn).toBeDisabled();
     await nextBtn.click();
 
-    await expect(page.getByTestId('timeline-page-status')).toHaveText('11–14 of 14');
+    await expect(pageStatus).toHaveText('11–14 of 14');
     await expect(page.locator('.timeline .entry-row')).toHaveCount(4);
     await expect(page.locator('.timeline .entry-row').last()).toContainText('Entry 1');
     await expect(nextBtn).toBeDisabled();
@@ -1697,7 +1706,73 @@ test('paginates the sidebar timeline and resets page when searching', async () =
     await expect(pagination).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Clear search' }).click();
-    await expect(page.getByTestId('timeline-page-status')).toHaveText('1–10 of 14');
+    await expect(pageStatus).toHaveText('1–10 of 14');
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('does not advance or leave Next enabled on a duplicate-only recent page', async () => {
+  test.setTimeout(90_000);
+  const userDataDir = makeUserDataDir();
+  const vault = new Vault({
+    dbPath: path.join(userDataDir, 'vault', 'lichen_journal.sqlite'),
+    appVersion: 'test'
+  });
+  vault.init();
+  const start = new Date(2026, 7, 1, 12, 0, 0);
+  for (let i = 0; i < 201; i += 1) {
+    const d = new Date(start.getTime() - i * 86_400_000);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+    vault.saveEntry({
+      date,
+      title: `Entry ${i + 1}`,
+      body: `Journal entry number ${i + 1}.`
+    });
+  }
+  vault.close();
+
+  const { app, page, errors } = await launchApp(userDataDir);
+  try {
+    const pagination = page.getByTestId('timeline-pagination');
+    const pageStatus = page.getByTestId('timeline-page-status');
+    const nextBtn = pagination.getByRole('button', { name: 'Next timeline page' });
+
+    await expect(pageStatus).toHaveText('1–10 of 201');
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('vault:list');
+      ipcMain.handle('vault:list', async () => ({
+        ok: true,
+        data: {
+          entries: [
+            {
+              date: '2026-08-01',
+              title: 'Entry 1',
+              excerpt: 'Journal entry number 1.',
+              mood: null,
+              primaryEmotion: null,
+              palette: null,
+              wordCount: 4,
+              tags: []
+            }
+          ]
+        }
+      }));
+    });
+
+    for (let click = 0; click < 19; click += 1) {
+      await nextBtn.click();
+    }
+    await expect(pageStatus).toHaveText('191–200 of 201');
+    await expect(nextBtn).toBeEnabled();
+
+    await nextBtn.click();
+    await expect(pageStatus).toHaveText('191–200 of 201');
+    await expect(nextBtn).toBeDisabled();
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => {});

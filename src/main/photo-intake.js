@@ -47,33 +47,64 @@ function createPhotoIntake({
   };
 
   let serverConfigKey = '';
+  let serverTransition = Promise.resolve();
 
-  function ensureServer() {
-    const readerStatus = engine.getStatus();
-    const paths = assets();
-    const mode = readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu';
-    const nextKey = `${mode}|${paths.jevModel || ''}|${paths.jevProjector || ''}`;
-    if (server && serverConfigKey === nextKey) return server;
-    if (server) {
-      server.dispose().catch(() => {});
-      server = null;
-    }
-    serverConfigKey = nextKey;
-    server = createServer({
-      runtimePath: readerStatus.runtimePath,
-      gpuRuntimePath: readerStatus.gpuRuntimePath,
-      modelPath: paths.jevModel,
-      projectorPath: paths.jevProjector,
-      computeMode: mode,
-      threads: readerStatus.threads || 8,
-      // The decision server is scoped to the photo import that started it, not
-      // to a fixed idle window: on a slow CPU the whole-page read can outlast
-      // any short timer before the first score arrives. run() stops it in its
-      // finally, so the cold start (about 1.3 s on the reference machine) is
-      // paid once per import and the model never stays resident between them.
-      idleTimeoutMs: 0
-    });
-    return server;
+  // Lifecycle invariant: serialize server rebuilds and disposal so a previous
+  // JevServer finishes shutting down before a replacement is created or started,
+  // ensuring two Vulkan runtimes never initialize concurrently.
+  async function ensureServer() {
+    const transition = async () => {
+      if (disposed) {
+        throw new Error('The photo reader is shutting down.');
+      }
+      const readerStatus = engine.getStatus();
+      const paths = assets();
+      const mode = readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu';
+      const threads = readerStatus.threads || 8;
+      const runtimePath = readerStatus.runtimePath || '';
+      const gpuRuntimePath = readerStatus.gpuRuntimePath || '';
+      const nextKey = [
+        mode,
+        paths.jevModel || '',
+        paths.jevProjector || '',
+        threads,
+        runtimePath,
+        gpuRuntimePath
+      ].join('|');
+      if (server && serverConfigKey === nextKey) return server;
+      if (server) {
+        const previous = server;
+        server = null;
+        serverConfigKey = '';
+        try {
+          await previous.dispose();
+        } catch {
+          // Replacement must still proceed if the previous process closed with an error.
+        }
+      }
+      if (disposed) {
+        throw new Error('The photo reader is shutting down.');
+      }
+      serverConfigKey = nextKey;
+      server = createServer({
+        runtimePath: readerStatus.runtimePath,
+        gpuRuntimePath: readerStatus.gpuRuntimePath,
+        modelPath: paths.jevModel,
+        projectorPath: paths.jevProjector,
+        computeMode: mode,
+        threads,
+        // The decision server is scoped to the photo import that started it, not
+        // to a fixed idle window: on a slow CPU the whole-page read can outlast
+        // any short timer before the first score arrives. run() stops it in its
+        // finally, so the cold start (about 1.3 s on the reference machine) is
+        // paid once per import and the model never stays resident between them.
+        idleTimeoutMs: 0
+      });
+      return server;
+    };
+    const next = serverTransition.then(transition, transition);
+    serverTransition = next.catch(() => {});
+    return next;
   }
 
   async function run({ imagePath, requestId, signal, onProgress = () => {} }) {
@@ -101,7 +132,7 @@ function createPhotoIntake({
     let decisionStartup = null;
     let judge = null;
     if (state.verificationReady && paths.jevModel && paths.jevProjector) {
-      decisionServer = ensureServer();
+      decisionServer = await ensureServer();
       activeSessions += 1;
       const startDecisionServer = () => {
         if (!decisionStartup) {
@@ -205,14 +236,21 @@ function createPhotoIntake({
 
   async function dispose() {
     disposed = true;
-    if (server) {
-      try {
-        await server.dispose();
-      } catch {
-        // Shutdown must never throw.
+    const runDispose = async () => {
+      if (server) {
+        const current = server;
+        server = null;
+        serverConfigKey = '';
+        try {
+          await current.dispose();
+        } catch {
+          // Shutdown must never throw.
+        }
       }
-      server = null;
-    }
+    };
+    const next = serverTransition.then(runDispose, runDispose);
+    serverTransition = next.catch(() => {});
+    return next;
   }
 
   return { run, dispose };

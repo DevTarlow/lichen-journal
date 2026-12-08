@@ -126,6 +126,7 @@ export default function Sidebar({
 }) {
   const [showAllTags, setShowAllTags] = useState(false);
   const [timelinePage, setTimelinePage] = useState(1);
+  const [recentExhausted, setRecentExhausted] = useState(false);
   const lastSyncedDateRef = useRef(selectedDate);
   const filtering = Boolean(searchQuery.trim()) || activeTags.length > 0;
   const entries = searchResults || recentEntries;
@@ -136,9 +137,17 @@ export default function Sidebar({
   const knownTotal = filtering
     ? entries.length
     : Math.max(entries.length, Number(totalEntryCount) || 0);
-  const hasMoreRecent = !filtering && knownTotal > entries.length && typeof onLoadMoreRecent === 'function';
+  const hasMoreRecent =
+    !filtering &&
+    !recentExhausted &&
+    knownTotal > entries.length &&
+    typeof onLoadMoreRecent === 'function';
   const showPagination = entries.length > 0 && (totalPages > 1 || hasMoreRecent);
   const activeTagKey = activeTags.join('\u0000');
+
+  useEffect(() => {
+    setRecentExhausted(false);
+  }, [recentEntries.length, totalEntryCount]);
 
   useEffect(() => {
     setTimelinePage(1);
@@ -166,6 +175,8 @@ export default function Sidebar({
       const added = await onLoadMoreRecent();
       if (added > 0) {
         setTimelinePage(currentPage + 1);
+      } else {
+        setRecentExhausted(true);
       }
     }
   };
@@ -308,7 +319,13 @@ export default function Sidebar({
                 <ChevronLeftIcon size={13} />
                 Prev
               </button>
-              <span className="timeline-page-status" data-testid="timeline-page-status">
+              <span
+                className="timeline-page-status"
+                data-testid="timeline-page-status"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 {startIndex + 1}–{startIndex + pagedEntries.length} of {knownTotal}
               </span>
               <button

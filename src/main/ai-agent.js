@@ -255,7 +255,7 @@ async function runThreadsAgent({
       .filter((result) => result.tool === 'get_entry_sentences' && result.date && result.date !== date)
       .map((result) => result.date)
   );
-  const maxSentenceFetches = Math.max(1, 3 - trace.tools.length);
+  const maxSentenceFetches = Math.min(2, Math.max(0, 3 - trace.tools.length));
   const candidates = [];
   for (const result of results) {
     for (const match of Array.isArray(result.matches) ? result.matches : []) {
@@ -270,22 +270,24 @@ async function runThreadsAgent({
       }
     }
   }
-  const extraLimit = fetchedDates.size > 0 ? 0 : Math.min(2, maxSentenceFetches);
-  for (const candidateDate of candidates.slice(0, extraLimit)) {
-    try {
-      const extra = callTool(tools, {
-        name: 'get_entry_sentences',
-        args: { date: candidateDate }
-      });
-      results.push(extra);
-      fetchedDates.add(candidateDate);
-      trace.tools.push({
-        name: 'get_entry_sentences',
-        args: { date: candidateDate },
-        rows: resultRows(extra)
-      });
-    } catch {
-      // Without exact lines the synthesis can only return no links.
+  const extraLimit = fetchedDates.size > 0 ? 0 : maxSentenceFetches;
+  if (extraLimit > 0) {
+    for (const candidateDate of candidates.slice(0, extraLimit)) {
+      try {
+        const extra = callTool(tools, {
+          name: 'get_entry_sentences',
+          args: { date: candidateDate }
+        });
+        results.push(extra);
+        fetchedDates.add(candidateDate);
+        trace.tools.push({
+          name: 'get_entry_sentences',
+          args: { date: candidateDate },
+          rows: resultRows(extra)
+        });
+      } catch {
+        // Without exact lines the synthesis can only return no links.
+      }
     }
   }
   trace.steps.push(

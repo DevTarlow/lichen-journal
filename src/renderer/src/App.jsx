@@ -204,20 +204,26 @@ export default function App() {
       const result = await api.vault.list({ limit: 200, offset: recentRef.current.length });
       const incoming = Array.isArray(result.entries) ? result.entries : [];
       if (!incoming.length) return 0;
-      let addedCount = 0;
+      const seen = new Set(recentRef.current.map((item) => item.date));
+      const fresh = [];
+      for (const item of incoming) {
+        if (!item || seen.has(item.date)) continue;
+        seen.add(item.date);
+        fresh.push(item);
+      }
+      if (!fresh.length) return 0;
       setRecent((current) => {
-        const seen = new Set(current.map((item) => item.date));
+        const currentSeen = new Set(current.map((item) => item.date));
         const merged = [...current];
-        for (const item of incoming) {
-          if (!item || seen.has(item.date)) continue;
-          seen.add(item.date);
+        for (const item of fresh) {
+          if (currentSeen.has(item.date)) continue;
+          currentSeen.add(item.date);
           merged.push(item);
-          addedCount += 1;
         }
         merged.sort((a, b) => b.date.localeCompare(a.date));
         return merged;
       });
-      return addedCount || incoming.length;
+      return fresh.length;
     } catch (error) {
       notify(error.message, 'error');
       return 0;

@@ -276,6 +276,67 @@ describe('threads agent', () => {
     expect(result.trace.tools.length).toBeLessThanOrEqual(3);
   });
 
+  it('keeps the 3-tool ceiling when two planned calls miss and fallback search finds dates', async () => {
+    const toolCalls = [];
+    const missTwiceThenHitTools = [
+      {
+        name: 'search_entries_fts',
+        description: 'Search past entries',
+        parameters: { type: 'object', properties: { query: { type: 'string' } } },
+        run(args) {
+          toolCalls.push({ name: 'search_entries_fts', args });
+          if (args.query === 'solitude' || args.query === 'quietness') {
+            return { tool: 'search_entries_fts', query: args.query, matches: [] };
+          }
+          return {
+            tool: 'search_entries_fts',
+            query: args.query,
+            matches: [
+              { date: '2026-10-02', title: 'Slow river', snippet: 'river', mood: 6 },
+              { date: '2026-10-11', title: 'Kitchen', snippet: 'soup', mood: 5 }
+            ]
+          };
+        }
+      },
+      {
+        name: 'get_entry_sentences',
+        description: 'Read one past entry sentence by sentence',
+        parameters: { type: 'object', properties: { date: { type: 'string' } } },
+        run(args) {
+          toolCalls.push({ name: 'get_entry_sentences', args });
+          return {
+            tool: 'get_entry_sentences',
+            date: args.date,
+            sentences: [{ index: 1, text: 'I walked to the river.' }]
+          };
+        }
+      }
+    ];
+    const twoMissPlan = JSON.stringify({
+      calls: [
+        { tool: 'search_entries_fts', args: { query: 'solitude', excludeDate: '2026-11-03' } },
+        { tool: 'search_entries_fts', args: { query: 'quietness', excludeDate: '2026-11-03' } }
+      ]
+    });
+    const emptySynth = JSON.stringify({ links: [], question: '' });
+    const { completion, run } = runner([twoMissPlan, emptySynth, emptySynth]);
+    const result = await run({ tools: missTwiceThenHitTools });
+
+    expect(result.trace.tools).toHaveLength(3);
+    expect(result.trace.tools.map((entry) => entry.name)).toEqual([
+      'search_entries_fts',
+      'search_entries_fts',
+      'search_entries_fts'
+    ]);
+    expect(toolCalls.some((call) => call.name === 'get_entry_sentences')).toBe(false);
+
+    const synthPrompt = completion.calls[1].prompt;
+    expect(synthPrompt).toMatch(/<checks>\s*Other matching entries \(search_entries_fts\):[\s\S]*2026-10-02[\s\S]*<\/checks>/);
+    expect(result.links).toHaveLength(1);
+    expect(result.links[0].date).toBe('2026-10-02');
+    expect(result.trace.steps.map((step) => step.id)).toContain('anchor');
+  });
+
   it('excludes today even when the planner omits excludeDate or requests today sentences', async () => {
     const seenArgs = [];
     const scopedTools = [

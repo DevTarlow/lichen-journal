@@ -368,9 +368,7 @@ export default function Editor({
                             return next;
                           });
                         }}
-                        aria-label={
-                          flipLocked ? 'Unlock page auto-flip' : 'Lock page from flipping'
-                        }
+                        aria-label="Lock page from auto-flipping"
                         title={
                           flipLocked
                             ? 'Page locked open — click to allow auto-flip'
