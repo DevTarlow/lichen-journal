@@ -46,16 +46,25 @@ function createPhotoIntake({
     return modelStore.getStatus();
   };
 
+  let serverConfigKey = '';
+
   function ensureServer() {
-    if (server) return server;
     const readerStatus = engine.getStatus();
     const paths = assets();
+    const mode = readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu';
+    const nextKey = `${mode}|${paths.jevModel || ''}|${paths.jevProjector || ''}`;
+    if (server && serverConfigKey === nextKey) return server;
+    if (server) {
+      server.dispose().catch(() => {});
+      server = null;
+    }
+    serverConfigKey = nextKey;
     server = createServer({
       runtimePath: readerStatus.runtimePath,
       gpuRuntimePath: readerStatus.gpuRuntimePath,
       modelPath: paths.jevModel,
       projectorPath: paths.jevProjector,
-      computeMode: readerStatus.computeMode === 'gpu' ? 'gpu' : 'cpu',
+      computeMode: mode,
       threads: readerStatus.threads || 8,
       // The decision server is scoped to the photo import that started it, not
       // to a fixed idle window: on a slow CPU the whole-page read can outlast
@@ -85,21 +94,28 @@ function createPhotoIntake({
     const paths = assets();
     const notes = [];
 
-    // The decision server starts in the background while the page is read.
+    // Start the decision server lazily on the first score request (after the
+    // whole-page OCR subprocess exits) so two Vulkan runtimes never initialize
+    // concurrently on the same GPU, and failed/empty parses never spawn Jev.
     let decisionServer = null;
     let decisionStartup = null;
     let judge = null;
     if (state.verificationReady && paths.jevModel && paths.jevProjector) {
       decisionServer = ensureServer();
       activeSessions += 1;
-      decisionStartup = decisionServer.ensureStarted().catch((error) => {
-        notes.push(photoReaderCopy.notes.validationUnavailable);
-        throw error;
-      });
-      decisionStartup.catch(() => {});
+      const startDecisionServer = () => {
+        if (!decisionStartup) {
+          decisionStartup = decisionServer.ensureStarted().catch((error) => {
+            notes.push(photoReaderCopy.notes.validationUnavailable);
+            throw error;
+          });
+          decisionStartup.catch(() => {});
+        }
+        return decisionStartup;
+      };
       judge = {
         async score(args) {
-          const baseUrl = await decisionStartup;
+          const baseUrl = await startDecisionServer();
           decisionServer.touch();
           const client = createClient({ baseUrl });
           try {

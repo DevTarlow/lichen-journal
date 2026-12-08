@@ -299,6 +299,30 @@ function alignTextToBands(lines, bands, options = {}) {
     });
   }
 
+  if (safeBands.length > 1) {
+    // When horizontal projection collapses most of a photo into one giant band
+    // while picking up small edge/ribbon artifacts elsewhere, splitting OCR
+    // lines equally across those bands misaligns text onto non-text strips.
+    // Fall back cleanly to one whole-page region instead of corrupting alignment.
+    const totalBandHeight = safeBands.reduce((sum, band) => sum + band.height, 0);
+    const maxBandHeight = Math.max(...safeBands.map((band) => band.height));
+    if (
+      height > 0 &&
+      maxBandHeight >= height * 0.5 &&
+      totalBandHeight > 0 &&
+      maxBandHeight / totalBandHeight > 0.65
+    ) {
+      return [
+        {
+          index: 0,
+          text: groups.map((line) => line.text).join('\n'),
+          blankBefore: groups[0].blankBefore,
+          box: { x: 0, y: 0, width, height }
+        }
+      ];
+    }
+  }
+
   const ranges = partitionRanges(groups.length, safeBands.length);
   return safeBands.map((band, index) => {
     const [from, to] = ranges[index];

@@ -229,6 +229,30 @@ describe('photo intake loop', () => {
     expect(result.notes.join(' ')).not.toContain('could not start');
   });
 
+  it('keeps source as ocr and protects multi-word passages from low-confidence truncation or expansion', async () => {
+    const original = 'Life feels odd these days. I feel as though I am not living.';
+    const page = makePage(original, [{ top: 20, bottom: 180 }]);
+    const truncated = 'Life feels odd.';
+    const expanded = `${original} ${original} ${original}`;
+    const engine = makeEngine({ text: page.text, cropResults: [truncated] });
+    const judge = makeJudge({
+      [original]: 0.02,
+      [truncated]: 0.12,
+      [expanded]: 0.25
+    });
+    const vision = makeVision([expanded]);
+    const cropStore = makeCropStore();
+
+    const result = await run({ page, engine, judge, vision, cropStore });
+
+    expect(result.regions[0]).toMatchObject({
+      status: 'needs-review',
+      source: 'ocr',
+      text: original
+    });
+    expect(result.text).toBe(original);
+  });
+
   it('offers a sketch as a caption instead of splicing it into the page', async () => {
     const page = makePage('one\n~~ ~|\nthree', [
       { top: 20, bottom: 34 },

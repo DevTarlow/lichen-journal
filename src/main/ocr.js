@@ -218,7 +218,7 @@ class OcrEngine extends EventEmitter {
     prompt,
     imagePath,
     requestId,
-    maxTokens = 512
+    maxTokens = 2048
   } = {}) {
     const selected = this.#selectedRuntime();
     if (this.disposed) {

@@ -169,6 +169,19 @@ describe('text to band alignment', () => {
     expect(regions[0].box).toEqual({ x: 0, y: 0, width: 100, height: 200 });
   });
 
+  it('falls back to one page region when a collapsed giant band is mixed with edge slivers', () => {
+    const poem = splitOcrText('line 1\nline 2\nline 3\nline 4\nline 5\nline 6');
+    const bands = [
+      { top: 45, bottom: 51, height: 7 },
+      { top: 121, bottom: 581, height: 461 },
+      { top: 616, bottom: 749, height: 134 }
+    ];
+    const regions = alignTextToBands(poem, bands, { width: 500, height: 750 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0].box).toEqual({ x: 0, y: 0, width: 500, height: 750 });
+    expect(regions[0].text).toBe('line 1\nline 2\nline 3\nline 4\nline 5\nline 6');
+  });
+
   it('bounds the region count by merging adjacent lines', () => {
     const many = Array.from({ length: 30 }, (_, index) => ({
       text: `line ${index}`,

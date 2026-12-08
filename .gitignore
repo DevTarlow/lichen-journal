@@ -21,3 +21,5 @@ vendor/llama/*/
 
 .e2e-models-*
 demo-assets/
+test-entries/
+screenshots/test-entries/

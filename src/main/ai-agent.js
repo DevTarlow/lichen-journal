@@ -248,27 +248,44 @@ async function runThreadsAgent({
     }
   }
   // The plan usually finds candidate pages by words; a citation needs the
-  // numbered sentences of that page. Fetch them deterministically (one extra
-  // read-only call) instead of hoping the model planned it.
-  if (!results.some((result) => result.tool === 'get_entry_sentences' && result.date !== date)) {
-    const candidate = results
-      .flatMap((result) => (Array.isArray(result.matches) ? result.matches : []))
-      .find((match) => match && match.date && match.date !== date);
-    if (candidate) {
-      try {
-        const extra = callTool(tools, {
-          name: 'get_entry_sentences',
-          args: { date: candidate.date }
-        });
-        results.push(extra);
-        trace.tools.push({
-          name: 'get_entry_sentences',
-          args: { date: candidate.date },
-          rows: resultRows(extra)
-        });
-      } catch {
-        // Without exact lines the synthesis can only return no links.
+  // numbered sentences of those pages. Fetch them deterministically (staying
+  // within a 3-tool ceiling) instead of hoping the model planned each lookup.
+  const fetchedDates = new Set(
+    results
+      .filter((result) => result.tool === 'get_entry_sentences' && result.date && result.date !== date)
+      .map((result) => result.date)
+  );
+  const maxSentenceFetches = Math.max(1, 3 - trace.tools.length);
+  const candidates = [];
+  for (const result of results) {
+    for (const match of Array.isArray(result.matches) ? result.matches : []) {
+      if (
+        match &&
+        match.date &&
+        match.date !== date &&
+        !fetchedDates.has(match.date) &&
+        !candidates.includes(match.date)
+      ) {
+        candidates.push(match.date);
       }
+    }
+  }
+  const extraLimit = fetchedDates.size > 0 ? 0 : Math.min(2, maxSentenceFetches);
+  for (const candidateDate of candidates.slice(0, extraLimit)) {
+    try {
+      const extra = callTool(tools, {
+        name: 'get_entry_sentences',
+        args: { date: candidateDate }
+      });
+      results.push(extra);
+      fetchedDates.add(candidateDate);
+      trace.tools.push({
+        name: 'get_entry_sentences',
+        args: { date: candidateDate },
+        rows: resultRows(extra)
+      });
+    } catch {
+      // Without exact lines the synthesis can only return no links.
     }
   }
   trace.steps.push(

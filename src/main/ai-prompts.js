@@ -31,7 +31,7 @@ function numberSentences(text) {
   const value = typeof text === 'string' ? text : '';
   const sentences = [];
   if (!value.trim()) return { text: value, sentences };
-  const numbered = value.replace(/[^.!?…\n]+(?:[.!?…]+|$)/g, (match) => {
+  const numbered = value.replace(/[^.!?…\n]+(?:[.!?…]+|(?=\n)|$)/g, (match) => {
     const trimmed = match.replace(/\s+/g, ' ').trim();
     if (!trimmed || trimmed === '[entry continues]') return match;
     if (sentences.length >= MAX_ANCHOR_SENTENCES) return match;
@@ -235,8 +235,63 @@ Themes already read from this page: ${emotion}. Tags: ${tags}.${vaultTags}
 Choose the checks that could find a genuine echo of this page in the writer's own past. JSON:`;
 }
 
+function formatThreadChecks(results) {
+  const list = Array.isArray(results) ? results : [];
+  const blocks = [];
+  const sentenceDates = new Set();
+  for (const item of list) {
+    if (
+      item &&
+      item.tool === 'get_entry_sentences' &&
+      typeof item.date === 'string' &&
+      Array.isArray(item.sentences) &&
+      item.sentences.length
+    ) {
+      sentenceDates.add(item.date);
+      const heading = item.title
+        ? `Past entry ${item.date} (${item.title}):`
+        : `Past entry ${item.date}:`;
+      const lines = item.sentences.map(
+        (sentence) => `  [${sentence.index}] ${sentence.text}`
+      );
+      blocks.push([heading, ...lines].join('\n'));
+    }
+  }
+  for (const item of list) {
+    if (!item || item.tool === 'get_entry_sentences') continue;
+    if (Array.isArray(item.matches) && item.matches.length) {
+      const extraMatches = item.matches.filter(
+        (match) => match && match.date && !sentenceDates.has(match.date)
+      );
+      if (extraMatches.length) {
+        blocks.push(
+          `Other matching entries (${item.tool}):\n` +
+            extraMatches
+              .map(
+                (match) =>
+                  `  - ${match.date}${match.title ? ` (${match.title})` : ''}: ${match.snippet || ''}`
+              )
+              .join('\n')
+        );
+      }
+    } else if (Array.isArray(item.entries) && item.entries.length) {
+      blocks.push(
+        `Recent mood arc (${item.days || ''} days):\n` +
+          item.entries
+            .map(
+              (entry) =>
+                `  - ${entry.date}: mood=${entry.mood ?? 'none'}, emotion=${entry.emotion || 'none'}, tags=[${(entry.tags || []).join(', ')}]`
+            )
+            .join('\n')
+      );
+    }
+  }
+  const formatted = blocks.length ? blocks.join('\n\n') : JSON.stringify(list);
+  return formatted.slice(0, 2600);
+}
+
 function threadsSynthPrompt(text, { results = [], retry = false } = {}) {
-  const checks = JSON.stringify(Array.isArray(results) ? results : []).slice(0, 2600);
+  const checks = formatThreadChecks(results);
   const retryBlock = retry
     ? 'The earlier attempt cited nothing that could be checked. Use only these check results, or return no links.\n\n'
     : '';

@@ -105,6 +105,20 @@ function repairVariants(crop) {
   return variants;
 }
 
+function shouldAdoptCandidate(candidateText, candidateScore, currentBest, acceptScore) {
+  if (!(candidateScore > currentBest.score + IMPROVEMENT_MARGIN)) return false;
+  if (candidateScore >= acceptScore) return true;
+  // When both candidates remain low-confidence (< acceptScore), guard against
+  // silently replacing a multi-word OCR passage with a truncated read or a
+  // misaligned crop that pulled in surrounding lines.
+  const baseLen = Array.from(String(currentBest.text || '').trim()).length;
+  const nextLen = Array.from(String(candidateText || '').trim()).length;
+  if (baseLen >= 20 && (nextLen < baseLen * 0.55 || nextLen > baseLen * 1.8)) {
+    return false;
+  }
+  return true;
+}
+
 function buildTextAndOffsets(regions) {
   let text = '';
   let seen = false;
@@ -378,7 +392,7 @@ async function runPhotoIntake({
         continue;
       }
 
-      let best = { text: region.text, score: verdict.score, source: verdict.source };
+      let best = { text: region.text, score: verdict.score, source: 'ocr' };
 
       // Stage 3a — repair and re-read the crop, within a page-wide budget.
       if (repairsUsed < maxRepairs) {
@@ -401,7 +415,7 @@ async function runPhotoIntake({
                 score: score.score,
                 label: variant.label
               });
-              if (score.score > best.score + IMPROVEMENT_MARGIN) {
+              if (shouldAdoptCandidate(candidate, score.score, best, acceptScore)) {
                 best = { text: candidate, score: score.score, source: 'repaired' };
               }
             }
@@ -433,7 +447,7 @@ async function runPhotoIntake({
           if (candidate) {
             const score = await scoreOf(candidate, crop, stats);
             region.attempts.push({ source: score.source, score: score.score, label: 'vision' });
-            if (score.score > best.score + IMPROVEMENT_MARGIN) {
+            if (shouldAdoptCandidate(candidate, score.score, best, acceptScore)) {
               best = { text: candidate, score: score.score, source: 'vision' };
             }
           }

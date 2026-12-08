@@ -37,6 +37,14 @@ describe('sentence anchors', () => {
     expect(numberSentences(undefined).sentences).toEqual([]);
   });
 
+  it('keeps unpunctuated lines such as poems and OCR line breaks', () => {
+    const { text, sentences } = numberSentences('the cold creeps in\nthey hold onto life\nlet go');
+    expect(sentences).toEqual(['the cold creeps in', 'they hold onto life', 'let go']);
+    expect(text).toContain('[1] the cold creeps in');
+    expect(text).toContain('[2] they hold onto life');
+    expect(text).toContain('[3] let go');
+  });
+
   it('only asks for anchors when sentences were numbered', () => {
     const plain = metadataPrompt('One line.');
     expect(plain).not.toContain('anchors');
