@@ -59,8 +59,9 @@ editable text + "Show check details"     <=2 verified past pages + 1 question
 ```
 
 - **Self-healing photo intake:** If a passage scores below `0.85` with **MiniCPM-OCR Jev** (served locally on `127.0.0.1` via `llama-server`), the agent repairs contrast, retries OCR, and escalates stubborn lines or sketches to **MiniCPM-V 4.7** vision. Anything still doubtful is shown beside its temporary crop so you can fix just that line. All temporary crops are deleted before the dialog returns.
-- **Grounded past echoes:** When you click **Find past echoes** in the page summary, the companion runs read-only SQLite/FTS5 queries, proposes up to two past-entry links, and passes through a deterministic gatekeeper that replaces every quote with the exact sentence stored in SQLite.
-- **Quiet check details:** Both workflows tuck a collapsible **Show check details** disclosure below the result so you can inspect confidence scores, retries, local checks, and hardware backend without cluttering daily writing.
+- **Grounded past echoes:** When you click **Find past echoes** in the page summary, **MiniCPM-V 4.7 1B** chooses read-only SQLite/FTS5 queries and arguments (`search_entries_fts`, `get_entries_by_tag`, `get_recent_mood_arc`, `get_entry_sentences`), drafts a connecting question, and passes every proposed link through a deterministic gatekeeper that replaces every quote with the exact sentence stored in SQLite (with overlap-based sentence anchoring if the 1B model omits a citation index).
+- **Quiet check details:** Both workflows tuck a collapsible **Show check details** disclosure below the result so you can inspect confidence scores, retries, tool queries, and hardware backend without cluttering daily writing.
+- **Observed on-device performance (reference RTX 3060 / 8-thread CPU):** On real handwritten `.webp` journal photos (`500×750` to `1024×768`), the full OCR + Jev + repair + V 4.7 pipeline finishes in **9–15 s** on Vulkan GPU (**~71–123 s** on CPU) with zero leftover temp crops and clean loopback `llama-server` exit. **Find past echoes** completes end-to-end in **~3–4 s** on GPU (**~7.3 s** in CPU self-test).
 
 ---
 
@@ -82,7 +83,11 @@ editable text + "Show check details"     <=2 verified past pages + 1 question
 
 ![First-run model setup](screenshots/lichen-model-setup.png)
 
-![Add a page from a photo](screenshots/lichen-photo-import.png)
+<p align="center">
+  <img src="screenshots/lichen-photo-review.png" alt="Handwritten page photo intake with Jev review strip" width="49%" />
+  <img src="screenshots/lichen-photo-trace.png" alt="Transcribed handwritten text with expanded Show check details trace" width="49%" />
+</p>
+<p align="center"><em>Live photo intake on a dense handwritten page: Jev review strip (left) and editable transcription with expanded <strong>Show check details</strong> trace (right).</em></p>
 
 ---
 
