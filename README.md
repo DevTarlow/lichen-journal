@@ -1,6 +1,6 @@
 # Lichen Journal
 
-> **Status (`v0.1.0-beta.3`):** Public beta is live on the [Releases page](https://github.com/DevTarlow/lichen-journal/releases/tag/v0.1.0-beta.3). Everything shipped in this beta is tested and working; improvements will continue ahead of a stable release.
+> **Status (`v0.1.0-beta.4`):** Public beta is live on the [Releases page](https://github.com/DevTarlow/lichen-journal/releases/tag/v0.1.0-beta.4). Everything shipped in this beta is tested and working; improvements will continue ahead of a stable release.
 
 **Private daily writing. Everything stays on your device. No accounts, no cloud, no subscriptions.**
 
@@ -185,7 +185,7 @@ src/main/model-manager.js            Resumable, byte-capped, SHA-256 verified mo
 src/renderer/                        React 19 + Vite UI (Editor, Overview/Threads, PhotoImportModal)
 docs/AGENT_PATTERN.md                Reusable local Jev OCR & grounded SQLite agent guide
 docs/release.md                      Release checklist: build matrix, pre-release checks, signing, and distribution
-docs/RELEASE_NOTES_v0.1.0-beta.3.md  Beta highlights, first-run model setup, and the Linux artifact checksum
+docs/RELEASE_NOTES_v0.1.0-beta.4.md  Beta highlights, first-run model setup, and the Linux artifact checksum
 ```
 
 ---
